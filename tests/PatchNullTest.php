@@ -67,7 +67,7 @@ final class PatchNullTest extends TestCase
                 new $class(...[lcfirst(str_replace('_', '', ucwords($field, '_'))) => $value]);
 
                 return $value;
-            } catch (\InvalidArgumentException|\TypeError) {
+            } catch (\TradersPost\Exception\InvalidArgumentException|\TypeError) {
             }
         }
 

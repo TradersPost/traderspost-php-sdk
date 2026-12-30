@@ -69,6 +69,7 @@ final class OAuthTablesTest extends TestCase
                 'authorization endpoint' => static fn () => new OAuth(null, 'app-1', null, null, null, 30.0, authorizationEndpoint: $url),
                 'token endpoint'         => static fn () => new OAuth(null, 'app-1', null, null, null, 30.0, tokenEndpoint: $url),
                 'registration endpoint'  => static fn () => new OAuth(null, 'app-1', null, null, null, 30.0, registrationEndpoint: $url),
+                'revocation endpoint'    => static fn () => new OAuth(null, 'app-1', null, null, null, 30.0, revocationEndpoint: $url),
             ];
 
             foreach ($uses as $what => $make) {
@@ -268,6 +269,7 @@ final class OAuthTablesTest extends TestCase
         'parseCallback'              => [OAuth::class, 'parseCallback'],
         'exchange'                   => [OAuth::class, 'exchange'],
         'refresh'                    => [OAuth::class, 'refresh'],
+        'revoke'                     => [OAuth::class, 'revoke'],
         'register'                   => [OAuth::class, 'register'],
         'clientMetadataDocumentJson' => [ClientMetadataDocument::class, 'toJson'],
         'defaultScopes'              => [Scope::class, 'defaults'],

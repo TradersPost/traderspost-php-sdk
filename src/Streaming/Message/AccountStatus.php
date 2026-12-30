@@ -7,7 +7,7 @@ namespace TradersPost\Streaming\Message;
 /** One broker's connection for a channel is connecting, open, reconnecting or closed. A failing broker never closes your socket. */
 final class AccountStatus extends AccountMessage
 {
-    /** `quotes`, `orders` or `positions`. */
+    /** `quotes`, `bars`, `orders` or `positions`. */
     public function channel(): ?string
     {
         return Fields::string($this->raw, 'channel');

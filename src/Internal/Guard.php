@@ -10,6 +10,7 @@ use Throwable;
 use TradersPost\ApiException;
 use TradersPost\Exception\ApiErrorException;
 use TradersPost\Exception\InvalidArgumentException as InvalidArgument;
+use TradersPost\Exception\InvalidModelValueException;
 use TradersPost\Exception\TradersPostException;
 use TradersPost\RequestOptions;
 use TypeError;
@@ -76,15 +77,18 @@ final class Guard
             throw $e->thrown; // the caller's own: never read as something the SDK refused or could not read
         } catch (ApiException $e) {
             throw $pending->answer === null ? ApiErrorException::fromGenerated($e) : self::unreadableAnswer($pending, 'The answer of the API could not be read.', $e);
-        } catch (TradersPostException $e) {
-            throw $e;
         } catch (Throwable $e) {
+            // what a model refuses is read like anything else the generated classes throw
+            if ($e instanceof TradersPostException && ! $e instanceof InvalidModelValueException) {
+                throw $e;
+            }
+
             // after a 2xx, anything the generated classes throw is an answer they cannot read, a plain `Error` too
             if ($pending->answer !== null) {
                 throw self::unreadableAnswer($pending, 'The answer of the API could not be read.', $e);
             }
 
-            throw $e instanceof InvalidArgumentException || $e instanceof TypeError ? new InvalidArgument(self::publicWords($e->getMessage()), $e) : $e;
+            throw $e instanceof InvalidArgumentException || $e instanceof InvalidModelValueException || $e instanceof TypeError ? new InvalidArgument(self::publicWords($e->getMessage()), $e) : $e;
         }
     }
 

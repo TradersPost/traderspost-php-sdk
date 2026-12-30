@@ -31,7 +31,7 @@ final class SubscriptionLedger
 
     private int $requests = 0;
 
-    /** Whether some connection of the stream, on either endpoint, has said `hello`. */
+    /** Whether some connection of the stream, on any endpoint, has said `hello`. */
     public bool $greeted = false;
 
     /** Whether an endpoint met an end of the whole stream and is still closing: a subscription made now would never be sent. */

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace TradersPost\Streaming;
 
 use TradersPost\Exception\InvalidArgumentException;
+use TradersPost\Model\BarSessionChoice;
+use TradersPost\Model\BarTimeframe;
 
 /**
- * What to receive. Quotes are on the market endpoint, orders and positions on the trading endpoint; a stream opens the endpoints of the
- * subscriptions you give it and sends them again after every reconnect.
+ * What to receive. Quotes and bars are on the market endpoint, orders and positions on the trading endpoint, app events on the events endpoint; a
+ * stream opens the endpoints of the subscriptions you give it and sends them again after every reconnect.
  */
 final class Subscription
 {
@@ -30,25 +32,26 @@ final class Subscription
      */
     public static function quotes(array $symbols, ?int $minIntervalMs = null, string|array|null $accounts = null, ?array $sources = null): self
     {
-        if ($symbols === []) {
-            throw new InvalidArgumentException('Name at least one symbol.');
+        return self::market('quotes', $symbols, $accounts, $minIntervalMs === null ? [] : ['min_interval_ms' => $minIntervalMs], $sources);
+    }
+
+    /**
+     * Candlestick bars, forming and closed. Subscribe once for each timeframe.
+     *
+     * @param list<string>                                  $symbols  as for `quotes()`
+     * @param ?BarSessionChoice                             $session  the hours the bars of a stock cover: regular (the default) or extended; other markets have one session
+     * @param 'all'|list<string|array<string, string>>|null $accounts as for `quotes()`
+     * @param list<string>|null                             $sources  as for `quotes()`
+     */
+    public static function bars(array $symbols, BarTimeframe $timeframe, ?BarSessionChoice $session = null, string|array|null $accounts = null, ?array $sources = null): self
+    {
+        if ($timeframe === BarTimeframe::UNRECOGNIZED || $session === BarSessionChoice::UNRECOGNIZED) {
+            throw new InvalidArgumentException('UNRECOGNIZED stands for a value the server sent: name a timeframe and a session.');
         }
 
-        $command = ['op' => 'subscribe', 'channels' => ['quotes'], 'symbols' => $symbols];
+        $bars = ['timeframe' => $timeframe->value] + ($session === null ? [] : ['session' => $session->value]);
 
-        if ($accounts !== null || $sources === null) {
-            $command['accounts'] = self::lowerCased($accounts ?? 'all');
-        }
-
-        if ($minIntervalMs !== null) {
-            $command['min_interval_ms'] = $minIntervalMs;
-        }
-
-        if ($sources !== null) {
-            $command['sources'] = $sources;
-        }
-
-        return new self(Endpoint::Market, $command);
+        return self::market('bars', $symbols, $accounts, $bars, $sources);
     }
 
     /**
@@ -79,6 +82,22 @@ final class Subscription
     public static function trade(string|array $accounts = 'all', ?array $assetClasses = null): self
     {
         return self::trading(['orders', 'positions'], $accounts, $assetClasses, null);
+    }
+
+    /**
+     * The events of your TradersPost account (signals received, trades submitted ...), on the events endpoint, which needs the scope
+     * `stream:events`. They arrive as `AppEvent` messages. They are not tied to a broker connection, so there are no accounts to name.
+     * Missed events are not replayed: read the current state from REST after connecting.
+     *
+     * @param list<string> $channels `signals` and `trades`; a newer channel works by naming it, and the server refuses one it does not know
+     */
+    public static function appEvents(array $channels = ['signals', 'trades']): self
+    {
+        if ($channels === []) {
+            throw new InvalidArgumentException('Name at least one channel.');
+        }
+
+        return new self(Endpoint::Events, ['op' => 'subscribe', 'channels' => $channels]);
     }
 
     /**
@@ -129,6 +148,33 @@ final class Subscription
     public function command(string $id): array
     {
         return ['id' => $id] + $this->command;
+    }
+
+    /**
+     * @param list<string>                                  $symbols
+     * @param 'all'|list<string|array<string, string>>|null $accounts
+     * @param array<string, mixed>                          $options what only this channel takes
+     * @param list<string>|null                             $sources
+     */
+    private static function market(string $channel, array $symbols, string|array|null $accounts, array $options, ?array $sources): self
+    {
+        if ($symbols === []) {
+            throw new InvalidArgumentException('Name at least one symbol.');
+        }
+
+        $command = ['op' => 'subscribe', 'channels' => [$channel], 'symbols' => $symbols];
+
+        if ($accounts !== null || $sources === null) {
+            $command['accounts'] = self::lowerCased($accounts ?? 'all');
+        }
+
+        $command += $options;
+
+        if ($sources !== null) {
+            $command['sources'] = $sources;
+        }
+
+        return new self(Endpoint::Market, $command);
     }
 
     /**

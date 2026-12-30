@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace TradersPost;
 
 use TradersPost\Resource\AccountResourceInterface;
+use TradersPost\Resource\BarsResourceInterface;
 use TradersPost\Resource\BrokersResourceInterface;
 use TradersPost\Resource\ConnectionAccountsResourceInterface;
 use TradersPost\Resource\ConnectionsResourceInterface;
@@ -26,6 +27,9 @@ interface ClientInterface
 {
     /** The operations of the group "Account". */
     public function account(): AccountResourceInterface;
+
+    /** The operations of the group "Bars". */
+    public function bars(): BarsResourceInterface;
 
     /** The operations of the group "Brokers". */
     public function brokers(): BrokersResourceInterface;

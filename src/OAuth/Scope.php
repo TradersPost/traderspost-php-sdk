@@ -14,10 +14,11 @@ enum Scope: string
     case WRITE_TRADING_LIVE  = 'write:trading:live';
     case STREAM_MARKET       = 'stream:market';
     case STREAM_TRADING      = 'stream:trading';
+    case STREAM_EVENTS       = 'stream:events';
 
     /**
-     * The scopes to ask for when the app has no reason to ask for more: everything except trading with real money, which an app asks
-     * for on purpose with `Scope::WRITE_TRADING_LIVE`.
+     * The scopes to ask for when the app has no reason to ask for more: everything except trading with real money and app events, which an
+     * app asks for on purpose with `Scope::WRITE_TRADING_LIVE` and `Scope::STREAM_EVENTS`.
      *
      * @return list<Scope>
      */

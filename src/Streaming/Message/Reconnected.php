@@ -8,7 +8,8 @@ use TradersPost\Streaming\Endpoint;
 
 /**
  * Made by the SDK, not the server: the endpoint's socket was replaced by a new one and has said hello. Messages may have been missed in
- * between: replace what you hold with the snapshots that follow (trading), or wait for the next quote.
+ * between: replace what you hold with the snapshots that follow (trading), wait for the next quote, or read the bars
+ * you missed with `bars()->list()`.
  */
 final class Reconnected extends StateMessage
 {

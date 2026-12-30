@@ -16,6 +16,7 @@ final class MessageFactory
             'hello' => new Hello($endpoint, $raw),
             'subscribed' => new Subscribed($endpoint, $raw),
             'quote' => new Quote($endpoint, $raw),
+            'bar' => BarEvent::read($endpoint, $raw) ?? new Unknown($endpoint, $raw),
             'order' => new OrderEvent($endpoint, $raw),
             'position' => new PositionEvent($endpoint, $raw),
             'snapshot' => new Snapshot($endpoint, $raw),
@@ -24,7 +25,7 @@ final class MessageFactory
             'access.changed' => new AccessChanged($endpoint, $raw),
             'goodbye' => new Goodbye($endpoint, $raw),
             'error' => new ErrorMessage($endpoint, $raw),
-            default => new Unknown($endpoint, $raw),
+            default => AppEvent::matches($raw) ? new AppEvent($endpoint, $raw) : new Unknown($endpoint, $raw),
         };
     }
 }

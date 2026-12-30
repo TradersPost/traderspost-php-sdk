@@ -22,11 +22,11 @@ use TradersPost\Streaming\Message\Message;
 use function Amp\async;
 
 /**
- * Real-time quotes, orders and positions: one WebSocket on each endpoint your subscriptions need, kept open for as long as you read.
+ * Real-time quotes, bars, orders, positions and app events: one WebSocket on each endpoint your subscriptions need, kept open for as long as you read.
  *
  * ```php
  * $stream = Stream::open($client, [Subscription::quotes(['AAPL']), Subscription::trade()]);
- * foreach ($stream as $message) { ... }   // Message objects; a Quote, an OrderEvent, a Snapshot ...
+ * foreach ($stream as $message) { ... }   // Message objects; a Quote, a BarEvent, an OrderEvent, a Snapshot ...
  * ```
  *
  * It runs on the Revolt event loop (amphp), so the loop is a plain `foreach` in a script run from the command line. It is not for PHP-FPM or
@@ -40,7 +40,8 @@ use function Amp\async;
  *
  * Backpressure: a bounded queue holds `StreamOptions::$queueSize` messages. When your loop is slower than the socket, the queue fills, the
  * socket stops being read, and the server cuts a consumer that stays behind (close code 4509): the stream reconnects and a `Reconnected`
- * message tells you to replace what you hold with the snapshots that follow. Nothing is dropped silently.
+ * message tells you to replace what you hold with the snapshots that follow (bars have none: read them again). Nothing is dropped silently, and no
+ * message is replaced by a newer one.
  *
  * @implements IteratorAggregate<int, Message>
  */
@@ -173,7 +174,7 @@ final class Stream implements IteratorAggregate
         };
 
         // The session of a call holds a ticket for each endpoint: the first connection of every endpoint takes it from one shared call, so
-        // a stream on both endpoints opens one session, not two. Every later connection and every renewal opens its own.
+        // a stream on several endpoints opens one session, not one each. Every later connection and every renewal opens its own.
         $first = null;
         // awaited with the cancellation too: a token provider that waits takes none, and `stop()` must not wait for it
         $shared = function (Cancellation $cancel) use (&$first): StreamingSession {

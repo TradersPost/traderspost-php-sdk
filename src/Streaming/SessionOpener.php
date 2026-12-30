@@ -29,7 +29,7 @@ use function Amp\async;
 
 /**
  * `POST /v1/streaming/sessions` on the event loop: a stream opens a session for every connection and every renewal, and the blocking
- * Guzzle call would stop the pings, the silence watchdog and the other endpoint while it waits.
+ * Guzzle call would stop the pings, the silence watchdog and the other endpoints while it waits.
  *
  * It sends what the client sends (token, User-Agent, base URL) and one `Idempotency-Key`, once: it does not retry, the stream's own back-off
  * opens the next session. A failed call raises the same `TradersPostException` subclasses as the client. The token is sent as a header

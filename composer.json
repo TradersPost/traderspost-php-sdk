@@ -33,7 +33,7 @@
         "phpunit/phpunit": "^10.5 || ^11.0"
     },
     "suggest": {
-        "amphp/websocket-client": "^2.0 to stream quotes, orders and positions over WebSockets (the Stream class)",
+        "amphp/websocket-client": "^2.0 to stream quotes, bars, orders and positions over WebSockets (the Stream class)",
         "amphp/http-client-psr7": "^1.1 to run the REST client on amphp's HTTP client without blocking the event loop (a PSR-18 adapter)"
     },
     "autoload": {

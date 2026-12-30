@@ -17,7 +17,7 @@ abstract class Message
     {
     }
 
-    /** The `type` of the message, as the server sent it (`quote`, `order`, `hello` ...). */
+    /** The `type` of the message, as the server sent it (`quote`, `bar`, `order`, `hello` ...). */
     public function type(): string
     {
         return Fields::string($this->raw, 'type') ?? '';

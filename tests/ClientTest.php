@@ -30,6 +30,7 @@ use TradersPost\Exception\ApiErrorException;
 use TradersPost\Exception\AuthenticationException;
 use TradersPost\Exception\BadRequestException;
 use TradersPost\Exception\InvalidArgumentException;
+use TradersPost\Exception\InvalidModelValueException;
 use TradersPost\Exception\PaymentRequiredException;
 use TradersPost\Exception\PermissionException;
 use TradersPost\Exception\TimeoutException;
@@ -563,7 +564,7 @@ final class ClientTest extends TestCase
             try {
                 $input->setQuantity($notPlain);
                 $this->fail($notPlain);
-            } catch (\InvalidArgumentException) {
+            } catch (InvalidModelValueException) {
                 $this->addToAssertionCount(1);
             }
         }
@@ -1498,7 +1499,7 @@ final class ClientTest extends TestCase
 
     public function testAConstructorRefusesWhatTheSetterRefuses(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(InvalidModelValueException::class);
 
         new ModifyOrderInput(quantity: '1,5');
     }
