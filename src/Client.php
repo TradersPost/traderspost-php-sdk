@@ -15,6 +15,7 @@ use TradersPost\Internal\Outcome;
 use TradersPost\Internal\TokenSource;
 use TradersPost\Internal\Transport;
 use TradersPost\Resource\AccountResource;
+use TradersPost\Resource\BarsResource;
 use TradersPost\Resource\BrokersResource;
 use TradersPost\Resource\ConnectionAccountsResource;
 use TradersPost\Resource\ConnectionsResource;
@@ -29,6 +30,7 @@ use TradersPost\Resource\SubscriptionsResource;
 use TradersPost\Resource\TickersResource;
 use TradersPost\Resource\TradesResource;
 use TradersPost\Resource\AccountResourceInterface;
+use TradersPost\Resource\BarsResourceInterface;
 use TradersPost\Resource\BrokersResourceInterface;
 use TradersPost\Resource\ConnectionAccountsResourceInterface;
 use TradersPost\Resource\ConnectionsResourceInterface;
@@ -52,9 +54,10 @@ use TradersPost\Streaming\StreamOptions;
 class Client implements ClientInterface
 {
     /** The version of this SDK, as the User-Agent says. */
-    public const VERSION = '0.5.0';
+    public const VERSION = '0.6.0';
 
     private ?AccountResource $account = null;
+    private ?BarsResource $bars = null;
     private ?BrokersResource $brokers = null;
     private ?ConnectionAccountsResource $connectionAccounts = null;
     private ?ConnectionsResource $connections = null;
@@ -228,6 +231,12 @@ class Client implements ClientInterface
     public function account(): AccountResourceInterface
     {
         return $this->account ??= new AccountResource(new Api\Account($this->transport, $this->configuration));
+    }
+
+    /** {@inheritDoc} */
+    public function bars(): BarsResourceInterface
+    {
+        return $this->bars ??= new BarsResource(new Api\Bars($this->transport, $this->configuration));
     }
 
     /** {@inheritDoc} */

@@ -372,6 +372,7 @@ final class OAuthTest extends TestCase
             'bad character'  => static fn () => $oauth->exchange('c', 'https://a/cb', str_repeat('a', 42) . '!'),
             'a newline'      => static fn () => $oauth->exchange('c', 'https://a/cb', self::verifier() . "\n"),
             'no refresh'     => static fn () => $oauth->refresh(''),
+            'no revoke'      => static fn () => $oauth->revoke(''),
         ];
 
         foreach ($calls as $name => $call) {
@@ -675,6 +676,7 @@ final class OAuthTest extends TestCase
             'an authorization endpoint'    => static fn () => new OAuth('https://api.example', 'a', authorizationEndpoint: 'http://app.example/oauth/authorize'),
             'a token endpoint'             => static fn () => new OAuth('https://api.example', 'a', tokenEndpoint: 'http://api.example/oauth/token'),
             'a registration endpoint'      => static fn () => new OAuth('https://api.example', 'a', registrationEndpoint: 'ftp://api.example/oauth/register'),
+            'a revocation endpoint'        => static fn () => new OAuth('https://api.example', 'a', revocationEndpoint: 'http://api.example/oauth/revoke'),
             'metadata with an endpoint'    => static fn () => (new OAuth('https://api.example', 'a'))->withMetadata(new OAuthMetadata(tokenEndpoint: 'http://api.example/oauth/token')),
             'metadata with an issuer'      => static fn () => (new OAuth('https://api.example', 'a'))->withMetadata(new OAuthMetadata(issuer: 'http://api.example')),
         ];
@@ -977,6 +979,7 @@ final class OAuthTest extends TestCase
         $oauth = new OAuth('https://api.example', 'app-1', 'HIDEME-client', httpClient: $http);
         $calls = [
             static fn () => $oauth->refresh('HIDEME-refresh'),
+            static fn () => $oauth->revoke('HIDEME-refresh'),
             static fn () => $oauth->exchange('HIDEME-code', 'https://app.example/cb', str_repeat('HIDEMEverifier', 4)),
             static fn () => $oauth->register('app', ['https://app.example/cb']),
         ];
@@ -1365,6 +1368,23 @@ final class OAuthTest extends TestCase
         $this->assertSame('/oauth/token', $http->requests[0]->getUri()->getPath(), 'a field the server did say replaces the explicit one');
     }
 
+    public function testARevokeNeedsNoBodyInTheAnswerAndGoesToTheAnnouncedEndpoint(): void
+    {
+        $http      = new StubHttpClient(new Response(200), new Response(200), new Response(204));
+        $oauth     = self::oauth($http);
+        $announced = $oauth->withMetadata(new OAuthMetadata(revocationEndpoint: 'https://api.example/elsewhere'));
+
+        $oauth->revoke('r1');
+        $announced->revoke('r1');
+        $announced->withMetadata(new OAuthMetadata())->revoke('r1');
+
+        $this->assertSame(['/oauth/revoke', '/elsewhere', '/elsewhere'], array_map(static fn ($request): string => $request->getUri()->getPath(), $http->requests));
+
+        foreach ($http->requests as $request) {
+            $this->assertSame('token=r1&client_id=app-1', (string) $request->getBody());
+        }
+    }
+
     public function testATokenSetIsRebuiltFromTheFourFieldsAppStoresAndRefreshes(): void
     {
         $http  = new StubHttpClient(self::json(200, self::GOOD_TOKEN), self::json(200, '{"access_token":"a2","expires_in":60,"refresh_token":"r3"}'));
@@ -1467,6 +1487,19 @@ final class OAuthTest extends TestCase
             $this->fail('3 MiB of answer');
         } catch (OAuthException $e) {
             $this->assertSame(OAuthException::BAD_RESPONSE, $e->errorCode);
+        } finally {
+            proc_terminate($server['process']);
+            proc_close($server['process']);
+        }
+    }
+
+    public function testARevokeIsDoneWhateverTheBodyOfItsSuccess(): void
+    {
+        $server = $this->server('big');
+
+        try {
+            (new OAuth('http://127.0.0.1:' . $server['port'], 'a', timeout: 5))->revoke('r1');
+            $this->addToAssertionCount(1);
         } finally {
             proc_terminate($server['process']);
             proc_close($server['process']);

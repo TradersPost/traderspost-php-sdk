@@ -194,7 +194,7 @@ final class EndpointLoop
                 [$code, $wait, $wanted] = $this->serve($connection, $cancel, $emit, $connections, $previousCode);
                 $previousCode = $code;
                 // said before the reader hears of the close: it may subscribe while this waits for it
-                // only ever set: the other endpoint's ordinary close must not take it back
+                // only ever set: another endpoint's ordinary close must not take it back
                 if ($this->finalReason($code) !== null) {
                     $this->ledger->over = true;
                 }
@@ -344,12 +344,18 @@ final class EndpointLoop
     private function target(StreamingSession $session): StreamingEndpoint
     {
         $endpoints = $session->getEndpoints();
-        $target = $this->endpoint === Endpoint::Market ? $endpoints?->getMarket() : $endpoints?->getTrading();
+        $target = match ($this->endpoint) {
+            Endpoint::Market => $endpoints?->getMarket(),
+            Endpoint::Trading => $endpoints?->getTrading(),
+            Endpoint::Events => $endpoints?->getEvents(),
+        };
 
         if ($target === null) {
-            $why = $this->endpoint === Endpoint::Market
-                ? 'the token lacks the stream:market scope'
-                : 'the token lacks the stream:trading scope, or none of its accounts carries orders and positions (a TradersPost Paper account carries quotes only; a broker\'s own paper account streams orders), so poll the REST orders and positions';
+            $why = match ($this->endpoint) {
+                Endpoint::Market => 'the token lacks the stream:market scope',
+                Endpoint::Trading => 'the token lacks the stream:trading scope, or none of its accounts carries orders and positions (a TradersPost Paper account carries quotes and bars only; a broker\'s own paper account streams orders), so poll the REST orders and positions',
+                Endpoint::Events => 'the token lacks the stream:events scope',
+            };
 
             throw new StreamException(sprintf('The session has no %s endpoint: %s.', $this->endpoint->value, $why), $this->endpoint, StopReason::NoScope);
         }

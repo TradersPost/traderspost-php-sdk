@@ -31,8 +31,8 @@ use TradersPost\Internal\Traces;
 
 /**
  * The sign-in of an app that acts for other people (OAuth 2.1 authorization code with PKCE): it builds the authorization request,
- * reads the redirect, trades the code for tokens and renews them. It needs no token and no `Client`: pass the access token it returns
- * as the token of `new Client(...)`. It holds no state that a call changes, so one object serves every call of a process.
+ * reads the redirect, trades the code for tokens, renews them and revokes them. It needs no token and no `Client`: pass the access token
+ * it returns as the token of `new Client(...)`. It holds no state that a call changes, so one object serves every call of a process.
  *
  * It sends no bearer token, follows no redirect (a token request is never repeated at another address, since it carries a secret), and
  * never puts a secret or a token in an exception message. Every address it uses is `https`, except `http` for the machine you are on
@@ -71,10 +71,11 @@ final class OAuth
     private readonly ?string $tokenEndpoint;
     private readonly ?string $registrationEndpoint;
     private readonly ?string $caFile;
+    private readonly ?string $revocationEndpoint;
     private ?HttpClient $defaultClient = null;
 
     /**
-     * @param string|null           $baseUrl               the API address (`DEFAULT_BASE_URL` when omitted); the token and registration endpoints are found under it unless named below
+     * @param string|null           $baseUrl               the API address (`DEFAULT_BASE_URL` when omitted); the token, registration and revocation endpoints are found under it unless named below
      * @param string                $clientId              the app: a registered id, or the https address of its client metadata document
      * @param string|null           $clientSecret          the secret of a confidential app, null for a public one; keep it out of source control
      * @param ClientAuthMethod|null $clientAuth            how the secret is sent; `CLIENT_SECRET_POST` when there is a secret, else `NONE`
@@ -84,6 +85,7 @@ final class OAuth
      * @param string|null           $tokenEndpoint         overrides `{baseUrl}/oauth/token`
      * @param string|null           $registrationEndpoint  overrides `{baseUrl}/oauth/register`
      * @param string|null           $caFile                a PEM bundle of the certificate authorities to trust (a private CA), as for the `Client`; used by the default client, a given `$httpClient` keeps its own TLS settings
+     * @param string|null           $revocationEndpoint    overrides `{baseUrl}/oauth/revoke`
      *
      * @throws ConfigurationException for a base URL or an endpoint (null leaves it unset, an empty one is refused) that is not an https address (http is allowed for localhost, 127.0.0.1 and [::1]) or one with user information, whitespace, a control character or a backslash, a timeout that is not positive and finite, or a secret method without a secret
      */
@@ -103,6 +105,8 @@ final class OAuth
         #[\SensitiveParameter]
         ?string $registrationEndpoint = null,
         ?string $caFile = null,
+        #[\SensitiveParameter]
+        ?string $revocationEndpoint = null,
     ) {
         $baseUrl = rtrim($baseUrl ?? self::DEFAULT_BASE_URL, '/');
 
@@ -113,7 +117,7 @@ final class OAuth
             throw new ConfigurationException('The base URL of the OAuth helpers must not hold a query or a fragment.');
         }
 
-        foreach (['The authorization endpoint' => $authorizationEndpoint, 'The token endpoint' => $tokenEndpoint, 'The registration endpoint' => $registrationEndpoint] as $what => $endpoint) {
+        foreach (['The authorization endpoint' => $authorizationEndpoint, 'The token endpoint' => $tokenEndpoint, 'The registration endpoint' => $registrationEndpoint, 'The revocation endpoint' => $revocationEndpoint] as $what => $endpoint) {
             if ($endpoint !== null) {
                 self::requireHttps($endpoint, $what);
             }
@@ -139,6 +143,7 @@ final class OAuth
         $this->tokenEndpoint         = $tokenEndpoint;
         $this->registrationEndpoint  = $registrationEndpoint;
         $this->caFile                = CaFile::check($caFile);
+        $this->revocationEndpoint    = $revocationEndpoint;
     }
 
     /**
@@ -164,6 +169,7 @@ final class OAuth
             self::nonEmpty($metadata->tokenEndpoint) ?? $this->tokenEndpoint,
             self::nonEmpty($metadata->registrationEndpoint) ?? $this->registrationEndpoint,
             $this->caFile,
+            self::nonEmpty($metadata->revocationEndpoint) ?? $this->revocationEndpoint,
         );
     }
 
@@ -442,8 +448,31 @@ final class OAuth
         return $this->token($form, $refreshToken);
     }
 
-    /** @param array<string, string> $form */
-    private function token(#[\SensitiveParameter] array $form, #[\SensitiveParameter] ?string $previousRefresh): TokenSet
+    /**
+     * Ends a token, as an app does when the person signs out. Give it the refresh token: that ends the whole grant, its access tokens and
+     * open streams too. An access token ends alone, and the refresh token keeps working.
+     *
+     * A token that has expired, was already revoked or is not known is no error, so after an error that leaves no answer it is safe to
+     * call again.
+     *
+     * @throws InvalidArgumentException before anything is sent, for no token
+     * @throws OAuthException           when the server refuses
+     */
+    public function revoke(#[\SensitiveParameter] string $token): void
+    {
+        if ($token === '') {
+            throw new InvalidArgumentException('A revoke needs the token.');
+        }
+
+        $this->send($this->clientRequest($this->revocationEndpoint ?? $this->baseUrl . '/oauth/revoke', ['token' => $token]), true);
+    }
+
+    /**
+     * A form request that proves the client: to the token and to the revocation endpoint.
+     *
+     * @param array<string, string> $form
+     */
+    private function clientRequest(string $endpoint, #[\SensitiveParameter] array $form): Request
     {
         $headers = [];
 
@@ -458,9 +487,14 @@ final class OAuth
             }
         }
 
-        $request = $this->request('POST', $this->tokenEndpoint ?? $this->baseUrl . '/oauth/token', http_build_query($form, '', '&', PHP_QUERY_RFC1738), 'application/x-www-form-urlencoded', $headers);
-        $answer  = $this->send($request);
-        $access  = $answer['access_token'] ?? null;
+        return $this->request('POST', $endpoint, http_build_query($form, '', '&', PHP_QUERY_RFC1738), 'application/x-www-form-urlencoded', $headers);
+    }
+
+    /** @param array<string, string> $form */
+    private function token(#[\SensitiveParameter] array $form, #[\SensitiveParameter] ?string $previousRefresh): TokenSet
+    {
+        $answer = $this->send($this->clientRequest($this->tokenEndpoint ?? $this->baseUrl . '/oauth/token', $form));
+        $access = $answer['access_token'] ?? null;
 
         if (! is_string($access) || $access === '') {
             throw new OAuthException(OAuthException::BAD_RESPONSE, 'The token answer has no access_token.', 200);
@@ -641,11 +675,11 @@ final class OAuth
 
     /**
      * Sends the request without a bearer token, follows no redirect, and reads an answer of 2xx as a JSON object and any other as an
-     * `OAuthException`.
+     * `OAuthException`. With `$statusOnly` a 2xx is the whole answer: its body is not looked at, and the result is empty.
      *
      * @return array<array-key, mixed>
      */
-    private function send(#[\SensitiveParameter] Request $request): array
+    private function send(#[\SensitiveParameter] Request $request, bool $statusOnly = false): array
     {
         $deadline = hrtime(true) + (int) ($this->timeout * 1_000_000_000);
         // identity: an answer that is compressed is not read through a decoder that could be made to grow past the limit or the deadline.
@@ -671,6 +705,10 @@ final class OAuth
                 $response = $http->sendRequest($request);
             }
         } catch (ClientExceptionInterface $e) {
+            if ($statusOnly && $head !== null && $head->getStatusCode() < 300) {
+                return [];
+            }
+
             if ($sink !== null && $sink->overflowed()) {
                 throw new OAuthException(OAuthException::BAD_RESPONSE, 'The answer of ' . $host . ' is larger than ' . self::BODY_LIMIT . ' bytes.', 200);
             }
@@ -703,6 +741,10 @@ final class OAuth
         }
 
         $status = $response->getStatusCode();
+
+        if ($statusOnly && $status < 300) {
+            return [];
+        }
 
         try {
             // A client that overran may hand over a complete answer after the deadline, and it may hold the only copy of a rotated
@@ -747,7 +789,7 @@ final class OAuth
         parse_str((string) $request->getBody(), $form);
         $secrets = [(string) $request->getBody(), substr($request->getHeaderLine('Authorization'), strlen('Basic '))];
 
-        foreach (['code', 'code_verifier', 'refresh_token', 'client_secret'] as $field) {
+        foreach (['code', 'code_verifier', 'refresh_token', 'token', 'client_secret'] as $field) {
             $secrets[] = is_string($form[$field] ?? null) ? $form[$field] : '';
         }
 

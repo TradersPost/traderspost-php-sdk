@@ -8,7 +8,7 @@ read and change your account, strategies, subscriptions, orders and positions fr
 | Package | `traderspost/sdk` (Packagist) |
 | Requires | PHP 8.1 or newer, any PSR-18 HTTP client (Guzzle is the default) |
 | API | `https://api.traderspost.io`, version 1 (`/v1`) |
-| Status | **Preview.** Version 0.5.0 is published to Packagist. |
+| Status | **Preview.** Version 0.6.0 is published to Packagist. |
 
 ## Install
 
@@ -47,7 +47,7 @@ token for [Authentication](#authentication): the account of the person who appro
    `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`.
 2. **Build the authorization request** with `$oauth->newAuthorizationRequest($redirectUri, $scopes)`: the address to send the person to, the redirect address you
    registered, and the scopes you ask for (`Scope` and `Scope::defaults()`; leave them out and the request names none, which the API reads as the
-   two read scopes only; the helpers' default set, which you pass yourself, is read, configuration, paper trading and the two streams,
+   two read scopes only; the helpers' default set, which you pass yourself, is read, configuration, paper trading and the market and trading streams,
    never live trading). It returns `url`, `state` and `codeVerifier`. Keep the state and the
    code verifier on your server, in the person's session, **never in the address or the browser**.
 3. **Send the person to the address.** They sign in to TradersPost and approve or refuse.
@@ -70,6 +70,9 @@ token for [Authentication](#authentication): the account of the person who appro
    Programs that share one stored token need a lock that all of them take. Under it, each reads the stored tokens again and renews only
    if those have expired. It stores them **without** the refresh token before it sends it, so none is there to be sent twice, and stores
    the new tokens before it lets the lock go. If the renewal fails, it leaves the refresh token out of the store: every request is a program of its own, so nothing would remember that the token was tried. A program that finds no refresh token signs the person in again.
+8. **Sign the person out** with `$oauth->revoke($token)` and the refresh token: it ends the whole grant, its access tokens and open streams
+   too. Then forget the stored tokens. Given an access token it ends only that one. A token that has expired or was already revoked is no
+   error, so a call that ended without an answer is safe to send again. It cancels no order and closes no position.
 
 The tokens come back as `TokenSet`. The SDK does not store them, does not renew them by itself and does not listen for the
 redirect: your app does, in the way its kind of app does it (a web page, a command line tool on a loopback address, a private-use
@@ -629,21 +632,23 @@ Do not build an amount from a binary float: `0.1 + 0.2` is not `0.3`.
 
 ## Streaming
 
-Streaming gives you real-time **quotes, orders and positions** over WebSockets, as typed messages. It speaks the protocol of the
+Streaming gives you real-time **quotes, candlestick bars, orders, positions and app events** (such as signals and trades) over WebSockets, as typed
+messages. It speaks the protocol of the
 [streaming guide](https://docs.traderspost.io/docs/developer-resources/public-api-streaming), and a stream only reads: it never places,
 changes or cancels an order. Decimals are strings, as everywhere in the SDK.
 
-The API has two endpoints, one for market data and one for trading, and the token needs the scope of each one you use:
+The API has three endpoints, for market data, trading and app events, and the token needs the scope of each one you use:
 
 | Endpoint | Carries | Scope |
 |---|---|---|
-| market | `quotes` | `stream:market` |
+| market | `quotes` and `bars` | `stream:market` |
 | trading | `orders` and `positions` | `stream:trading` |
+| events | app events, such as `signals` and `trades` | `stream:events` |
 
 A **session** (`POST /v1/streaming/sessions`) lists the endpoints your token may use with one single-use **ticket** for each, the
 `accounts` it can carry (with the `channels` each may receive) and the `limits` of your plan. The SDK opens a session for every connection,
-connects each socket with its ticket, subscribes, and opens only the sockets your subscriptions need: quotes use the market endpoint,
-orders and positions the trading endpoint. A plan allows a few connections for each endpoint (the `limits` of the session say how many), and
+connects each socket with its ticket, subscribes, and opens only the sockets your subscriptions need: quotes and bars use the market endpoint,
+orders and positions the trading endpoint, app events the events endpoint. A plan allows a few connections for each endpoint (the `limits` of the session say how many), and
 a newer connection beyond that closes the oldest with `4409`.
 
 Messages arrive as typed objects in a plain `foreach`. The WebSocket package is optional, so a project that only calls the REST API does not install it:
@@ -748,7 +753,7 @@ A `Stream` runs on the [Revolt](https://revolt.run) event loop (amphp), so it is
 for PHP-FPM or other request-per-process runtimes. Without the package, `Stream::open()` throws a `StreamingDependencyException` that
 says `composer require amphp/websocket-client`.
 
-Messages are `Hello`, `Subscribed`, `Quote`, `OrderEvent`, `PositionEvent`, `Snapshot`, `AccountStatus`, `SourceStatus`, `AccessChanged`, `Goodbye`, `ErrorMessage`, `Connecting`, `Connected`, `Reconnecting`, `Closed`, `Reconnected` (these five are made by the SDK) and `Unknown`. A message type or field the SDK does not know never ends a stream: it is an `Unknown`, or just in `$message->raw`. Decimals stay strings, as in the REST API.
+Messages are `Hello`, `Subscribed`, `Quote`, `BarEvent`, `OrderEvent`, `PositionEvent`, `Snapshot`, `AppEvent`, `AccountStatus`, `SourceStatus`, `AccessChanged`, `Goodbye`, `ErrorMessage`, `Connecting`, `Connected`, `Reconnecting`, `Closed`, `Reconnected` (these five are made by the SDK) and `Unknown`. A message type or field the SDK does not know never ends a stream: it is an `Unknown`, or just in `$message->raw`. Decimals stay strings, as in the REST API.
 
 ### Subscriptions
 
@@ -760,19 +765,32 @@ A subscription names what to watch:
 - `sources` are TradersPost's own market data feeds (`massive`, `traderspost`: the `hello` lists them) for `quotes`. They are not accounts,
   they need no account at all, and naming only `sources` leaves `accounts` out.
 
+- App events take only their channels: an event belongs to your TradersPost account, not to a broker connection, so there are no
+  accounts or symbols.
+
 Every subscription is sent again after each reconnect, so you subscribe once. A subscription over the limits of your plan is refused.
 
 The gateway limits how fast commands may arrive, so the SDK paces what it sends: more than 15 subscriptions take a moment to start (100
 take about 11 seconds), and so they do again after a reconnect. Those already accepted deliver meanwhile.
 
-`Subscription::quotes()`, `orders()`, `positions()` and `trade()` (both) take the accounts, symbols and filters of the subscription, for example `Subscription::quotes(['AAPL', 'MSFT'], minIntervalMs: 250)`.
+`Subscription::quotes()`, `bars()`, `orders()`, `positions()` and `trade()` (both) take the accounts, symbols and filters of the subscription (`appEvents()` takes only channels), for example `Subscription::quotes(['AAPL', 'MSFT'], minIntervalMs: 250)` or `Subscription::bars(['AAPL'], BarTimeframe::_5M, BarSessionChoice::EXTENDED)` (enums of `TradersPost\Model`; the session is optional, and for stocks only).
 
 Change what you follow while it runs: `$id = $stream->subscribe(Subscription::quotes(['TSLA']))` sends the subscription on the live socket (and connects its endpoint if the stream is not on it), repeats it after every reconnect and answers its request id. `$stream->unsubscribe($id)` ends it; the ones you opened the stream with are `s1`, `s2` ... in their order. When the session has no address for the endpoint a `subscribe` added (a token without `stream:trading`, or only TradersPost Paper accounts), an `ErrorMessage` with the code `no_endpoint` carries its request id and the rest of the stream goes on; with nothing else subscribed, the stream ends with a `StreamException` (`StopReason::NoScope`). Call both from inside your `foreach` or another callback of the event loop. A stream that has ended refuses `subscribe` with a `LogicException`: build another.
 
+### App events
+
+The events endpoint tells you what happens on your account: `signals` as they are received and `trades` as they are done.
+Name the `analytics` channel to hear when your saved Analytics results change. The token needs `stream:events`, which is not among the scopes an OAuth sign-in asks for by default: ask for it. An event names what happened (`type`,
+`event`) and carries the ids to read it with in `data`. New kinds of event and new `event` values are added over time, so pass through or
+ignore what you do not know.
+
+There is no `seq`, snapshot or replay. An event that happens while you are not connected is not sent later: after every connect and
+reconnect, read what you need from the REST API. Now and then an event arrives twice: drop a repeat by its `event_id`.
+
 ### TradersPost Paper accounts
 
-A TradersPost Paper account is an account like any other, and it **streams quotes only**: its `channels` are `["quotes"]`, there is no
-orders or positions stream for it, and naming it for them is refused by the gateway with `insufficient_scope`. A token whose only streamable
+A TradersPost Paper account is an account like any other, and it **streams market data only**: its `channels` are `quotes` and, where its
+market data has them, `bars`, there is no orders or positions stream for it, and naming it for them is refused by the gateway with `validation_failed`. A token whose only streamable
 account is a Paper account (with `stream:market`) therefore gets a **market-only session**: the market endpoint, no trading endpoint. Its
 quotes arrive tagged with the Paper account's id, for `accounts` `"all"` or for its id. `sources` stay available to name TradersPost's own
 feeds. For orders and positions, stream a broker account that carries them (a broker's own paper account works), or poll the REST API
@@ -783,7 +801,40 @@ carries orders and positions) is never retried: the stream ends at once, without
 trading endpoint. A token with only `stream:trading` and no account that streams orders or positions has no session at all: the API
 answers `422` `no_streamable_accounts`.
 
-A Paper account is listed in `Hello::accounts()` with `channels` `["quotes"]` only (`broker_slug` `traderspost`), and its quotes arrive tagged with its `connection_account_id` (`Quote::source()`), for `accounts: 'all'` or the account named by its id. A token with no connection at all gets a market-only session too, with `accounts` empty. TradersPost's own feeds stay available by name: `Hello::sources()` lists them (`massive`, `traderspost`), and `Subscription::quotes(['AAPL'], sources: ['massive'])` reads one (a subscription that names only `sources` sends no `accounts`; add `accounts: 'all'` to read both). `Subscribed::sources()` lists each feed with its `state`, `Quote::source()` says where a quote came from, and `SourceStatus` tells when a feed is down.
+### Live bars
+
+A chart needs the bars there are and the ones that come. Read the first with a `list` of the bars resource, stream the second, and take both
+from the same account or source: the bars of two sources differ.
+
+```php
+$stream = Stream::open($client, [Subscription::bars(['BTC-USD'], BarTimeframe::_5M, accounts: [$connectionAccountId])]);
+$chart = [];
+
+foreach ($stream as $message) {
+    if ($message instanceof Subscribed) {
+        // The first connection, and every reconnect: the live bars that arrive meanwhile wait to be read.
+        foreach ($client->bars()->list($connectionAccountId, 'BTC-USD', BarTimeframe::_5M)->getData() as $bar) {
+            $chart[$bar->getTime()->getTimestamp()] = $bar;
+        }
+    } elseif ($message instanceof BarEvent) {
+        $bar = $message->toBar();
+        $chart[$bar->getTime()->getTimestamp()] = $bar; // forming, then $bar->closed is true
+    }
+}
+```
+
+A bar arrives as a `BarEvent`, and its `toBar()` is a `StreamBar`: the `Bar` model of `bars()->list()` with `$symbol`, `$timeframe`, `$session` and `$closed`.
+
+- Each message carries the whole bar. Replace the one you hold with the same `time`. `closed` is false while the bar is forming.
+- A closed bar can be sent again when the broker corrects it, and a bar of a quiet minute can arrive closed after the next one began. So
+  place bars by `time`.
+- `volume` is null where the source counts none (forex), and can be while a bar is forming.
+- To leave no hole, subscribe first and hold what arrives, then read the history, then merge by `time` and let the live bar win. Do the same
+  after a reconnect, from your last closed bar: missed bars are not sent again.
+- The connection to the broker or the feed can drop while yours stays up. Then no reconnect tells you: an `account.status` (or
+  `source.status`) for the channel `bars` says `reconnecting`, and later `open`. Read the history again when it is `open` again.
+
+A Paper account is listed in `Hello::accounts()` with the `channels` `quotes` and, where its market data has them, `bars` (`broker_slug` `traderspost`), and its quotes arrive tagged with its `connection_account_id` (`Quote::source()`), for `accounts: 'all'` or the account named by its id. A token with no connection at all gets a market-only session too, with `accounts` empty. TradersPost's own feeds stay available by name: `Hello::sources()` lists them (`massive`, `traderspost`), and `Subscription::quotes(['AAPL'], sources: ['massive'])` reads one (a subscription that names only `sources` sends no `accounts`; add `accounts: 'all'` to read both). `Subscribed::sources()` lists each feed with its `state`, `Quote::source()` says where a quote came from, and `SourceStatus` tells when a feed is down.
 
 A stream that subscribes to `orders()`, `positions()` or `trade()` on a session with no trading endpoint ends with a `StreamException` (`StopReason::NoScope`, endpoint `trading`, "The session has no trading endpoint ...") instead of waiting. A token with only `stream:trading` and nothing that streams orders or positions gets no session: `422` `no_streamable_accounts`, as a `ValidationException`. Poll the REST orders and positions for a Paper account.
 
@@ -806,12 +857,12 @@ You read messages; the stream does the rest, for each socket on its own:
 
 Delivery is at most once and there is no replay. After every reconnect the trading stream begins with new **snapshots** of orders and
 positions: replace what you hold with a snapshot, do not merge it (a large state arrives in chunks that share a `seq`). Quotes have no
-snapshots: the next quote replaces the last. Each order and position event carries a `seq` that rises by one for each account and stream,
+snapshots: the next quote replaces the last. Bars have none either: read the ones you missed again. Each order and position event carries a `seq` that rises by one for each account and stream,
 so a `seq` that skips means you missed something: ask for new snapshots.
 
-Connection state arrives as messages too, made by the SDK (all extend `StateMessage`): `Connecting(attempt)` before every try, `Connected(connection)` once the server said `hello`, `Closed(code)` when a connected socket ends, and `Reconnecting(attempt, delay, closeCode, reason)` before every wait (its `error()` is what was thrown when the session or the connection could not be opened, a failing token provider's own exception being its `getPrevious()`), **including when the session could not be opened** (a 503, a refused connection), so a stream that cannot connect is never silent. `attempt` counts from 1 and starts again after a connection that stayed up. After a reconnect you get a `Reconnected`, then the new snapshots: replace what you hold. A stream on both endpoints shares the session of its first two connections, so it opens one. A session is renewed at most once a second.
+Connection state arrives as messages too, made by the SDK (all extend `StateMessage`): `Connecting(attempt)` before every try, `Connected(connection)` once the server said `hello`, `Closed(code)` when a connected socket ends, and `Reconnecting(attempt, delay, closeCode, reason)` before every wait (its `error()` is what was thrown when the session or the connection could not be opened, a failing token provider's own exception being its `getPrevious()`), **including when the session could not be opened** (a 503, a refused connection), so a stream that cannot connect is never silent. `attempt` counts from 1 and starts again after a connection that stayed up. After a reconnect you get a `Reconnected`, then the new snapshots: replace what you hold, and read the bars you missed. A stream on several endpoints shares one session between their first connections, so it opens one. A session is renewed at most once a second.
 
-The session calls (at each connection and renewal) go through amphp/http-client, so they never block the loop: pings, the silence watchdog and the other endpoint keep running while one is pending. They send your `Client`'s token, base URL and User-Agent, and follow the same exceptions. A failed session call is not retried by the call: the stream's own back-off opens the next session, under a new `Idempotency-Key`. A `Client` built with your own PSR-18 `httpClient` is not used for them: for a proxy or a private CA pass an `Amp\Http\Client\HttpClient` as the `httpClient` argument of `Stream::open()` (see below).
+The session calls (at each connection and renewal) go through amphp/http-client, so they never block the loop: pings, the silence watchdog and the other endpoints keep running while one is pending. They send your `Client`'s token, base URL and User-Agent, and follow the same exceptions. A failed session call is not retried by the call: the stream's own back-off opens the next session, under a new `Idempotency-Key`. A `Client` built with your own PSR-18 `httpClient` is not used for them: for a proxy or a private CA pass an `Amp\Http\Client\HttpClient` as the `httpClient` argument of `Stream::open()` (see below).
 
 After `access.changed` the stream goes on with the accounts that are left, and an account that comes back must be subscribed again.
 
@@ -822,7 +873,7 @@ After `access.changed` the stream goes on with the accounts that are left, and a
 | `4403` | access removed (a revoked token, a lost scope) | stops with an error, no retry |
 | `4400` | protocol error | stops with an error, no retry |
 | `4410` | idle: nothing subscribed, or no ping answered | reconnects while you have a subscription there; otherwise ends that endpoint (a new subscribe opens it again, unless it was the last one and the stream has ended) |
-| `4409` | a newer connection of yours replaced this one | stops with an error (both endpoints, when one stream carries both), unless you ask to reconnect: two programs that share a token would otherwise replace each other for ever |
+| `4409` | a newer connection of yours replaced this one | stops with an error (every endpoint, when one stream carries several), unless you ask to reconnect: two programs that share a token would otherwise replace each other for ever |
 | any other (`1006`, `4401`, `4408`, `4429`, `4500`, `4503`, `4509`...) | the connection ended | reconnects with the back-off, new session |
 
 A session the API refuses with any 4xx but 408 and 429 (a revoked token, a missing scope, streaming not enabled, no streamable account),
@@ -835,16 +886,17 @@ A subscription the server refuses (an `error` in answer to a subscribe) ends the
 accepted and no pending subscription. While another subscription is live, the refusal arrives as a message and the stream goes on. Either way the
 error says which subscription was refused.
 
-Close code 4410 (idle) reconnects an endpoint that has a subscription; one with none left (all refused or ended) ends, and a new `subscribe()` connects it again while the other endpoint keeps the stream running. When it was the last one the stream has ended: build another. 4403 (access removed), 4400 (protocol error) and 4409 (replaced by a newer connection) throw a `StreamException` with the `reason`, after the messages already read; `new StreamOptions(reconnectOnReplaced: true)` reconnects after 4409 instead. A session that cannot be opened for good (bad token, no scope, streaming not enabled) throws the `TradersPostException`. A subscription the server refuses is an `ErrorMessage` while another one is accepted or waiting for its answer; when none is left, the stream throws a `StreamException` with `StopReason::SubscriptionRefused` and the `requestId` of the refused one (`s1`), after that message. A WebSocket upgrade refused with a 4xx other than 408 and 429 throws a `StreamException` with `StopReason::Refused`.
+Close code 4410 (idle) reconnects an endpoint that has a subscription; one with none left (all refused or ended) ends, and a new `subscribe()` connects it again while another endpoint keeps the stream running. When it was the last one the stream has ended: build another. 4403 (access removed), 4400 (protocol error) and 4409 (replaced by a newer connection) throw a `StreamException` with the `reason`, after the messages already read; `new StreamOptions(reconnectOnReplaced: true)` reconnects after 4409 instead. A session that cannot be opened for good (bad token, no scope, streaming not enabled) throws the `TradersPostException`. A subscription the server refuses is an `ErrorMessage` while another one is accepted or waiting for its answer; when none is left, the stream throws a `StreamException` with `StopReason::SubscriptionRefused` and the `requestId` of the refused one (`s1`), after that message. A WebSocket upgrade refused with a 4xx other than 408 and 429 throws a `StreamException` with `StopReason::Refused`.
 
 ### Slow readers
 
 Quotes are conflated by design: you get the latest quote of a symbol, not every tick (ticks of one symbol within about 16 ms arrive as the
 latest, and `minIntervalMs` paces them further). Between the socket and your code there is a bounded queue of 1000 messages.
-Orders, positions and snapshots are never dropped silently. A reader that stays far behind is handled by the server, which sends only the latest quote
+Orders, positions, snapshots and closed bars are never dropped silently; an unread forming bar is only ever replaced by a newer state of the same
+bar. A reader that stays far behind is handled by the server, which sends only the latest quote
 of each symbol and, at a backlog of about 2 MiB, closes the socket with `4509`; the stream reconnects and the snapshots bring you up to date.
 
-The queue (`StreamOptions::$queueSize`, 1000) is bounded. A loop that cannot keep up stops the socket being read; the server then cuts the connection (4509) and the stream reconnects with fresh snapshots. While the stream runs, nothing is dropped without a `Reconnected`; `stop()` drops what is still queued (see Closing).
+The queue (`StreamOptions::$queueSize`, 1000) is bounded. A loop that cannot keep up stops the socket being read; the server then cuts the connection (4509) and the stream reconnects with fresh snapshots (read bars again). No message takes the place of another: a slow loop reads every quote and every state of a bar in order. While the stream runs, nothing is dropped without a `Reconnected`; `stop()` drops what is still queued (see Closing).
 
 ### Closing
 
@@ -853,6 +905,29 @@ is safe. The SDK never writes a ticket or a token to an error message, a message
 
 `$stream->stop()` or the `Cancellation` you pass to `messages()` ends the loop, closes the sockets and interrupts any back-off at once. The loop ends after the message in hand: messages still in the queue (up to `queueSize`) are dropped, order updates included, so read the state again if you need it.
 
+### App events in PHP
+
+`Subscription::appEvents()` asks for `signals` and `trades`, or name channels yourself (`appEvents(['trades'])`). The token needs
+`stream:events` (`Scope::STREAM_EVENTS`, which `Scope::defaults()` leaves out) and the socket is the `events` endpoint. Each event is an
+`AppEvent`, a kind added later included. Missed events are not replayed, so read the current state from REST after connecting, and drop a
+repeat by `eventId()`:
+
+```php
+use TradersPost\Client;
+use TradersPost\Streaming\Message\AppEvent;
+use TradersPost\Streaming\Stream;
+use TradersPost\Streaming\Subscription;
+
+$handled = [];
+
+foreach (Stream::open(new Client(), [Subscription::appEvents()]) as $message) {
+    if ($message instanceof AppEvent && !isset($handled[$message->eventId()])) {
+        $handled[$message->eventId()] = true;
+        printf("%s %s %s\n", $message->type(), $message->event(), $message->data()['id'] ?? '?');
+    }
+}
+```
+
 ### Messages
 
 | Class | `type` | Read with |
@@ -860,9 +935,11 @@ is safe. The SDK never writes a ticket or a token to an error message, a message
 | `Hello` | `hello` | `sessionId()`, `expiresAt()`, `accounts()`, `sources()` |
 | `Subscribed` | `subscribed` | `requestId()` (`s1`, `s2` ... in the order you made your subscriptions), `subscriptionId()`, `sources()`, `rejectedSymbols()` |
 | `Quote` | `quote` | `symbol()`, `bid()`, `ask()`, `last()`, `mark()`, `status()` (strings), `source()`, `data()` |
+| `BarEvent` | `bar` | `toBar()` (a `StreamBar`: the `TradersPost\Model\Bar` of `bars()->list()` with `$symbol`, `$timeframe`, `$session` and `$closed`), `source()`, `data()` (the frame's array) |
 | `OrderEvent` | `order` | `event()`, `orderId()`, `toOrder()` (a `TradersPost\Model\Order`), `order()` (the frame's array), `fill()`, `seq()`, `connectionAccountId()`, `mode()`, `brokerSlug()` |
 | `PositionEvent` | `position` | `toPosition()` (a `PositionChange`: `symbol`, `side`, `quantity`, `closed`, `averageEntryPrice`, null when the broker does not say), `position()` (the frame's `data` array), `closed()`, `seq()` and the account accessors |
 | `Snapshot` | `snapshot` | `stream()`, `reason()`, `asOf()`, `part()` and `parts()`, `orders()` or `positions()` (models), `items()` (the frames' arrays) |
+| `AppEvent` | any app event (`signal`, `trade` ...) | `stream()`, `event()`, `eventId()`, `accountId()`, `occurredAt()`, `data()`, `subscriptions()` |
 | `AccountStatus`, `SourceStatus` | `account.status`, `source.status` | `state()` (raw string) and `knownState()` (a `StreamState`, null for a state the SDK does not know), `reason()` |
 | `AccessChanged` | `access.changed` | `grantVersion()` |
 | `Goodbye` | `goodbye` | `reason()`, `reconnectAfterMs()` |
@@ -872,7 +949,7 @@ is safe. The SDK never writes a ticket or a token to an error message, a message
 | `Reconnecting` | made by the SDK (`client.reconnecting`) | `attempt()`, `delay()` (seconds), `closeCode()`, `reason()` |
 | `Closed` | made by the SDK (`client.closed`) | `code()` |
 | `Reconnected` | made by the SDK | `connection()`, `previousCloseCode()` |
-| `Unknown` | any other type | `$message->raw` |
+| `Unknown` | any other type, or a `bar` without its data | `$message->raw` |
 
 The frames of the [streaming guide](https://docs.traderspost.io/docs/developer-resources/public-api-streaming#example-frames) arrive as these objects: an `order` frame is an `OrderEvent` whose `toOrder()` is the `Order` model that `orders()->get()` returns (its `getStatus()` is an `OrderStatus`, `UNRECOGNIZED` for a status this version does not know), a `position` frame is a `PositionEvent` whose `toPosition()` is a `PositionChange` (the position after the change, `closed` true when it is gone; not a full `Position`: it has no profit or loss and its entry price may be null), and a `snapshot` frame is a `Snapshot` whose `orders()` or `positions()` are lists of `Order` and `Position` models.
 
@@ -891,7 +968,7 @@ if ($message instanceof OrderEvent) {
 A `Quote` holds what the broker sent in that message: any of `bid()`, `ask()`, `last()` and `mark()` can be `null`, also after an earlier
 quote of the symbol had it. Keep the last value you saw of each if you show all of them.
 
-Every message has `$endpoint` (`Endpoint::Market` or `Endpoint::Trading`), `$raw` (the decoded JSON), `type()` and `ts()`. `pong` and `reauthorized` are the stream's own and are not delivered.
+Every message has `$endpoint` (`Endpoint::Market`, `Endpoint::Trading` or `Endpoint::Events`), `$raw` (the decoded JSON), `type()` and `ts()`. `pong` and `reauthorized` are the stream's own and are not delivered.
 
 ### Options and other WebSocket libraries
 
@@ -1034,9 +1111,9 @@ To test the SDK's own behavior (errors, `retryAfter`) with your code, give the r
 The SDK follows [semantic versioning](https://semver.org): a patch release never changes the API. While it is in preview (`0.x`) a
 minor version may change the API, so pin the minor version you use; every release is listed in the releases of the repository.
 
-The API it talks to is versioned in the path (`/v1`), and a new version of this SDK never changes what `/v1` does. `/v1` changes only
-in ways that keep working code working: a new member in an answer and a new value of an enumeration are not breaking changes, so the SDK
-reads them instead of failing.
+The API it talks to is served under `/v1` and is **pre-stable** while its version starts with `0`: a new version of the API can break
+a client, and a new SDK version follows it. A new member in an answer and a new value of an enumeration are never breaking changes: the
+SDK reads them instead of failing.
 
 The models ignore a member they do not know. An enum value they do not know is the enum's `UNRECOGNIZED` case, and `$model->rawValue()` keeps the text the API sent, which is also what is sent back if you send the model again.
 

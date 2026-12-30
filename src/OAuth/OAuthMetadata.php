@@ -26,6 +26,7 @@ final class OAuthMetadata
         public readonly array $tokenEndpointAuthMethodsSupported = [],
         public readonly bool $authorizationResponseIssParameterSupported = false,
         public readonly bool $clientIdMetadataDocumentSupported = false,
+        public readonly string $revocationEndpoint = '',
     ) {
     }
 
@@ -48,6 +49,7 @@ final class OAuthMetadata
             Json::strings($data, 'token_endpoint_auth_methods_supported'),
             ($data['authorization_response_iss_parameter_supported'] ?? false) === true,
             ($data['client_id_metadata_document_supported'] ?? false) === true,
+            Json::string($data, 'revocation_endpoint'),
         );
     }
 }

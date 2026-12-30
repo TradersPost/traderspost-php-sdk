@@ -24,7 +24,8 @@ final class Quote extends Message
     }
 
     /**
-     * The members of the quote (`symbol`, `asset_class`, `bid`, `ask`, `last`, `mark`, `quoted_at`, `status`, `source`).
+     * The members of the quote (`symbol`, `asset_class`, `bid`, `ask`, `last`, `mark`, `quoted_at`, `status`, `source`,
+     * `point_value`, `min_move`, `base_min_move`, `account_conversion`).
      *
      * @return array<string, mixed>
      */
@@ -62,5 +63,33 @@ final class Quote extends Message
     public function status(): ?string
     {
         return Fields::string($this->data(), 'status');
+    }
+
+    /** The value of a price move of 1 for one unit, null when not known. */
+    public function pointValue(): ?string
+    {
+        return Fields::string($this->data(), 'point_value');
+    }
+
+    /** The smallest price increment of the symbol, null when not known. */
+    public function minMove(): ?string
+    {
+        return Fields::string($this->data(), 'min_move');
+    }
+
+    /** The smallest quantity increment, null when not known. */
+    public function baseMinMove(): ?string
+    {
+        return Fields::string($this->data(), 'base_min_move');
+    }
+
+    /**
+     * For a forex pair, `position_value`, `gain` and `loss` into the account's currency; empty when the broker sends none.
+     *
+     * @return array<string, mixed>
+     */
+    public function accountConversion(): array
+    {
+        return Fields::map($this->data(), 'account_conversion');
     }
 }

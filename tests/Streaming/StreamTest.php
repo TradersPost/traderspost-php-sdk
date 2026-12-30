@@ -14,6 +14,8 @@ use TradersPost\Exception\TokenProviderException;
 use TradersPost\Exception\AuthenticationException;
 use TradersPost\Exception\RateLimitException;
 use TradersPost\Exception\ServerException;
+use TradersPost\Model\BarSessionChoice;
+use TradersPost\Model\BarTimeframe;
 use TradersPost\Model\StreamChannel;
 use TradersPost\Model\StreamingSession;
 use TradersPost\ObjectSerializer;
@@ -21,6 +23,8 @@ use TradersPost\Streaming\ConnectFailed;
 use TradersPost\Streaming\Dependencies;
 use TradersPost\Streaming\Endpoint;
 use TradersPost\Streaming\HandshakeFailed;
+use TradersPost\Streaming\Message\AppEvent;
+use TradersPost\Streaming\Message\BarEvent;
 use TradersPost\Streaming\Message\ErrorMessage;
 use TradersPost\Streaming\Message\Goodbye;
 use TradersPost\Streaming\Message\Hello;
@@ -107,6 +111,38 @@ final class StreamTest extends TestCase
         self::assertSame('s1', $got[1] instanceof Subscribed ? $got[1]->requestId() : null);
     }
 
+    public function testAppEventsConnectToTheEventsEndpointOfTheSession(): void
+    {
+        $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
+            if ($op['op'] === 'subscribe') {
+                $c->serverSend(['type' => 'trade', 'stream' => 'trades', 'event' => 'submitted', 'event_id' => 'evt_1', 'account_id' => 'acc_1', 'occurred_at' => '2026-01-02T15:04:05Z', 'data' => ['id' => 'trd_1'], 'subscriptions' => ['sub_0'], 'ts' => '2026-01-02T15:04:05.482Z']);
+            }
+        }));
+
+        $got = $this->read($this->stream([Subscription::appEvents()], $connector), static fn (Message $m): bool => $m instanceof AppEvent);
+
+        self::assertSame(['url' => 'wss://stream.test/events', 'ticket' => 'SECRET-1', 'subprotocol' => 'traderspost.v1'], $connector->calls[0]);
+        self::assertSame(['id' => 's1', 'op' => 'subscribe', 'channels' => ['signals', 'trades']], $connector->connections[0]->sent[0]);
+        $event = end($got);
+        self::assertInstanceOf(AppEvent::class, $event);
+        self::assertSame(Endpoint::Events, $event->endpoint);
+        self::assertSame('evt_1', $event->eventId());
+    }
+
+    public function testASessionWithoutAnEventsEndpointSaysTheTokenNeedsTheScope(): void
+    {
+        $stream = new Stream(fn (): StreamingSession => $this->session(++$this->sessions, events: false), [Subscription::appEvents()], $this->options(), new FakeConnector($this->gateway()), $this->clock);
+
+        try {
+            $this->read($stream, static fn (): bool => false);
+            self::fail('the stream should have ended');
+        } catch (StreamException $e) {
+            self::assertSame(StopReason::NoScope, $e->reason);
+            self::assertSame(Endpoint::Events, $e->endpoint);
+            self::assertStringContainsString('stream:events', $e->getMessage());
+        }
+    }
+
     public function testQuotesAreTypedAndDecimalsStayStrings(): void
     {
         $gateway = $this->gateway(static function (array $op, FakeConnection $c): void {
@@ -175,6 +211,25 @@ final class StreamTest extends TestCase
         self::assertSame(2, $reconnected[0]->connection());
         self::assertSame(4500, $reconnected[0]->previousCloseCode());
         self::assertSame([1.0], $this->clock->backoffs());
+    }
+
+    public function testABarsSubscriptionIsSentAgainAfterAReconnect(): void
+    {
+        $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c, int $i): void {
+            if ($op['op'] === 'subscribe' && $i === 0) {
+                $c->serverClose(4500);
+            }
+        }));
+        $stream = $this->stream([Subscription::bars(['AAPL'], BarTimeframe::_5M, BarSessionChoice::EXTENDED, accounts: ['a1'])], $connector);
+
+        $this->read($stream, static fn (Message $m, array $all): bool => count(array_filter($all, static fn (Message $x): bool => $x instanceof Subscribed)) === 2);
+
+        $command = ['op' => 'subscribe', 'channels' => ['bars'], 'symbols' => ['AAPL'], 'accounts' => ['a1'], 'timeframe' => '5m', 'session' => 'extended'];
+        self::assertSame('wss://stream.test/market', $connector->calls[0]['url']);
+
+        foreach ($connector->connections as $connection) {
+            self::assertSame($command, array_diff_key($connection->sent[0], ['id' => true]));
+        }
     }
 
     public function testItPingsWithAnIdEveryInterval(): void
@@ -785,6 +840,30 @@ final class StreamTest extends TestCase
         self::assertSame(array_map('strval', range(1, 40)), $lasts);
     }
 
+    public function testASlowConsumerReadsEveryStateOfEveryBar(): void
+    {
+        // The queue holds one message and a full one stops the reading of the socket: no bar takes the place of another.
+        $states = [['15:04', '1', false], ['15:04', '2', false], ['15:04', '3', true], ['15:05', '4', false], ['15:05', '5', true], ['15:04', '6', true]];
+        $gateway = $this->gateway(static function (array $op, FakeConnection $c) use ($states): void {
+            if ($op['op'] === 'subscribe') {
+                foreach ($states as [$time, $close, $closed]) {
+                    $c->serverSend(['type' => 'bar', 'subscriptions' => ['sub_0'], 'source' => ['source' => 'massive'], 'data' => ['symbol' => 'AAPL', 'timeframe' => '1m', 'session' => 'regular', 'time' => "2026-01-02T$time:00Z", 'open' => '1', 'high' => '9', 'low' => '1', 'close' => $close, 'volume' => null, 'closed' => $closed]]);
+                }
+            }
+        });
+        $seen = [];
+
+        $this->read($this->stream([Subscription::bars(['AAPL'], BarTimeframe::_1M)], new FakeConnector($gateway), ['queueSize' => 1]), static function (Message $m) use (&$seen, $states): bool {
+            if ($m instanceof BarEvent) {
+                $seen[] = [$m->toBar()->getTime()?->format('H:i'), $m->toBar()->getClose(), $m->toBar()->closed];
+            }
+
+            return count($seen) === count($states);
+        });
+
+        self::assertSame($states, $seen);
+    }
+
     public function testASessionThatCannotBeOpenedForGoodIsRaisedAsIs(): void
     {
         $stream = new Stream(
@@ -951,7 +1030,7 @@ final class StreamTest extends TestCase
             };
             $c->serverSend(['type' => 'hello', 'protocol' => 'traderspost.stream.v1', 'session_id' => 'ses_fake', 'expires_at' => gmdate('Y-m-d\TH:i:s\Z', (int) ($this->clock->now() + 10_000_000)), 'heartbeat_interval_ms' => 25000, 'accounts' => [$paper], 'sources' => [['source' => 'massive', 'channels' => ['quotes']], ['source' => 'traderspost', 'channels' => ['quotes']]]]);
         });
-        $session = $this->session(++$this->sessions, trading: false, accounts: [$paper]); // the Paper account carries quotes only: no trading endpoint
+        $session = $this->session(++$this->sessions, trading: false, accounts: [$paper]); // the Paper account carries quotes and bars only: no trading endpoint
         $accounts = $session->getAccounts();
         self::assertCount(1, $accounts);
         self::assertSame([StreamChannel::QUOTES], $accounts[0]->getChannels());
@@ -1039,7 +1118,7 @@ final class StreamTest extends TestCase
             self::assertSame(Endpoint::Trading, $e->endpoint);
             self::assertStringContainsString('The session has no trading endpoint', $e->getMessage());
             self::assertStringContainsString('none of its accounts carries orders and positions', $e->getMessage());
-            self::assertStringContainsString('quotes only', $e->getMessage());
+            self::assertStringContainsString('quotes and bars only', $e->getMessage());
             self::assertStringNotContainsString('cannot stream', $e->getMessage());
             self::assertStringNotContainsString('SECRET', $e->getMessage());
         }
@@ -1611,11 +1690,11 @@ final class StreamTest extends TestCase
     }
 
     /** @param list<array<string, mixed>> $accounts */
-    private function session(int $number, bool $market = true, bool $trading = true, array $accounts = []): StreamingSession
+    private function session(int $number, bool $market = true, bool $trading = true, array $accounts = [], bool $events = true): StreamingSession
     {
         $endpoints = [];
 
-        foreach (['market' => $market, 'trading' => $trading] as $name => $on) {
+        foreach (['market' => $market, 'trading' => $trading, 'events' => $events] as $name => $on) {
             if ($on) {
                 $endpoints[$name] = ['url' => 'wss://stream.test/' . $name, 'ticket' => 'SECRET-' . $number, 'expires_at' => '2026-01-02T15:05:05Z'];
             }

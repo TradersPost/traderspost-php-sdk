@@ -61,6 +61,7 @@ final class OAuthContractTest extends TestCase
 
         $this->assertTrue($meta->authorizationResponseIssParameterSupported);
         $this->assertStringEndsWith('/oauth/token', $meta->tokenEndpoint);
+        $this->assertStringEndsWith('/oauth/revoke', $meta->revocationEndpoint);
 
         $oauth   = $this->oauth('contract-public')->withMetadata($meta);
         $request = $oauth->newAuthorizationRequest('https://app.example/cb', Scope::defaults());
@@ -158,6 +159,43 @@ final class OAuthContractTest extends TestCase
             } catch (OAuthException $e) {
                 $this->assertSame('invalid_grant', $e->errorCode, $name);
                 $this->assertSame(400, $e->status, $name);
+            }
+        }
+    }
+
+    public function testRevokingARefreshTokenEndsItsGrant(): void
+    {
+        $oauth = $this->oauth('contract-public');
+        $token = (string) $oauth->refresh('contract-rot-php-revoke.0')->refreshToken;
+
+        // The second call is the one an app makes that got no answer to the first.
+        $oauth->revoke($token);
+        $oauth->revoke($token);
+
+        $this->assertSame(array_fill(0, 2, 'token=contract-rot-php-revoke.1&client_id=contract-public'), $this->bodiesTo('/oauth/revoke'));
+
+        foreach (['a renewal after the revoke' => static fn () => $oauth->refresh($token), 'a token of another client' => static fn () => $oauth->revoke('contract-other-client')] as $name => $call) {
+            try {
+                $call();
+                $this->fail($name);
+            } catch (OAuthException $e) {
+                $this->assertSame('invalid_grant', $e->errorCode, $name);
+                $this->assertSame(400, $e->status, $name);
+            }
+        }
+    }
+
+    public function testAConfidentialAppRevokesWithItsSecret(): void
+    {
+        foreach ([ClientAuthMethod::CLIENT_SECRET_POST, ClientAuthMethod::CLIENT_SECRET_BASIC] as $method) {
+            $this->oauth('contract-confidential', 'contract-secret', $method)->revoke('contract-refresh');
+
+            try {
+                $this->oauth('contract-confidential', 'wrong', $method)->revoke('contract-refresh');
+                $this->fail($method->value . ': the wrong secret was accepted');
+            } catch (OAuthException $e) {
+                $this->assertSame('invalid_client', $e->errorCode, $method->value);
+                $this->assertSame(401, $e->status, $method->value);
             }
         }
     }
