@@ -296,7 +296,7 @@ final class OAuth
      * unless the configuration names another (`withMetadata()`).
      *
      * @param string                $redirectUri where the person comes back to: one the app registered, exactly
-     * @param iterable<Scope|string> $scopes     the permissions to ask for; none asks for the read scopes only (`read:account`, `read:trading`)
+     * @param iterable<Scope|string> $scopes     the permissions to ask for; none asks for the read scopes only (`read:account`, `read:trading`, `read:analytics`)
      * @param string|null           $state       ties the answer to this request; null makes a random one (the better choice)
      * @param string|null           $resource    RFC 8707: the API address; the server accepts only `https://api.traderspost.io/`, so leave it out unless a server asks
      *

@@ -505,7 +505,8 @@ final class EndpointLoop
                         break;
 
                     case 'access.changed':
-                        $this->changeAccess(Fields::maps($data, 'added'), Fields::maps($data, 'removed'));
+                        $access = Fields::map(Fields::map($data, 'data'), 'access');
+                        $this->changeAccess(Fields::maps($access, 'added'), Fields::maps($access, 'removed'));
 
                         break;
 

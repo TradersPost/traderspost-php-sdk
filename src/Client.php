@@ -15,30 +15,36 @@ use TradersPost\Internal\Outcome;
 use TradersPost\Internal\TokenSource;
 use TradersPost\Internal\Transport;
 use TradersPost\Resource\AccountResource;
+use TradersPost\Resource\AnalyticsResource;
 use TradersPost\Resource\BarsResource;
 use TradersPost\Resource\BrokersResource;
 use TradersPost\Resource\ConnectionAccountsResource;
 use TradersPost\Resource\ConnectionsResource;
+use TradersPost\Resource\MarketResource;
 use TradersPost\Resource\OptionsResource;
 use TradersPost\Resource\OrdersResource;
 use TradersPost\Resource\PositionsResource;
 use TradersPost\Resource\QuotesResource;
 use TradersPost\Resource\SignalsResource;
+use TradersPost\Resource\StocksResource;
 use TradersPost\Resource\StrategiesResource;
 use TradersPost\Resource\StreamingResource;
 use TradersPost\Resource\SubscriptionsResource;
 use TradersPost\Resource\TickersResource;
 use TradersPost\Resource\TradesResource;
 use TradersPost\Resource\AccountResourceInterface;
+use TradersPost\Resource\AnalyticsResourceInterface;
 use TradersPost\Resource\BarsResourceInterface;
 use TradersPost\Resource\BrokersResourceInterface;
 use TradersPost\Resource\ConnectionAccountsResourceInterface;
 use TradersPost\Resource\ConnectionsResourceInterface;
+use TradersPost\Resource\MarketResourceInterface;
 use TradersPost\Resource\OptionsResourceInterface;
 use TradersPost\Resource\OrdersResourceInterface;
 use TradersPost\Resource\PositionsResourceInterface;
 use TradersPost\Resource\QuotesResourceInterface;
 use TradersPost\Resource\SignalsResourceInterface;
+use TradersPost\Resource\StocksResourceInterface;
 use TradersPost\Resource\StrategiesResourceInterface;
 use TradersPost\Resource\StreamingResourceInterface;
 use TradersPost\Resource\SubscriptionsResourceInterface;
@@ -54,18 +60,21 @@ use TradersPost\Streaming\StreamOptions;
 class Client implements ClientInterface
 {
     /** The version of this SDK, as the User-Agent says. */
-    public const VERSION = '0.6.0';
+    public const VERSION = '0.7.0';
 
     private ?AccountResource $account = null;
+    private ?AnalyticsResource $analytics = null;
     private ?BarsResource $bars = null;
     private ?BrokersResource $brokers = null;
     private ?ConnectionAccountsResource $connectionAccounts = null;
     private ?ConnectionsResource $connections = null;
+    private ?MarketResource $market = null;
     private ?OptionsResource $options = null;
     private ?OrdersResource $orders = null;
     private ?PositionsResource $positions = null;
     private ?QuotesResource $quotes = null;
     private ?SignalsResource $signals = null;
+    private ?StocksResource $stocks = null;
     private ?StrategiesResource $strategies = null;
     private ?StreamingResource $streaming = null;
     private ?SubscriptionsResource $subscriptions = null;
@@ -234,6 +243,12 @@ class Client implements ClientInterface
     }
 
     /** {@inheritDoc} */
+    public function analytics(): AnalyticsResourceInterface
+    {
+        return $this->analytics ??= new AnalyticsResource(new Api\Analytics($this->transport, $this->configuration));
+    }
+
+    /** {@inheritDoc} */
     public function bars(): BarsResourceInterface
     {
         return $this->bars ??= new BarsResource(new Api\Bars($this->transport, $this->configuration));
@@ -255,6 +270,12 @@ class Client implements ClientInterface
     public function connections(): ConnectionsResourceInterface
     {
         return $this->connections ??= new ConnectionsResource(new Api\Connections($this->transport, $this->configuration));
+    }
+
+    /** {@inheritDoc} */
+    public function market(): MarketResourceInterface
+    {
+        return $this->market ??= new MarketResource(new Api\Market($this->transport, $this->configuration));
     }
 
     /** {@inheritDoc} */
@@ -285,6 +306,12 @@ class Client implements ClientInterface
     public function signals(): SignalsResourceInterface
     {
         return $this->signals ??= new SignalsResource(new Api\Signals($this->transport, $this->configuration));
+    }
+
+    /** {@inheritDoc} */
+    public function stocks(): StocksResourceInterface
+    {
+        return $this->stocks ??= new StocksResource(new Api\Stocks($this->transport, $this->configuration));
     }
 
     /** {@inheritDoc} */

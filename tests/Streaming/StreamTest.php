@@ -115,7 +115,7 @@ final class StreamTest extends TestCase
     {
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'subscribe') {
-                $c->serverSend(['type' => 'trade', 'stream' => 'trades', 'event' => 'submitted', 'event_id' => 'evt_1', 'account_id' => 'acc_1', 'occurred_at' => '2026-01-02T15:04:05Z', 'data' => ['id' => 'trd_1'], 'subscriptions' => ['sub_0'], 'ts' => '2026-01-02T15:04:05.482Z']);
+                $c->serverSend(['type' => 'trade', 'context' => ['account_id' => 'acc_1'], 'channel' => 'trades', 'event' => 'submitted', 'event_id' => 'evt_1', 'occurred_at' => '2026-01-02T15:04:05Z', 'data' => ['trade' => ['id' => 'trd_1']], 'subscriptions' => ['sub_0'], 'ts' => '2026-01-02T15:04:05.482Z']);
             }
         }));
 
@@ -127,6 +127,7 @@ final class StreamTest extends TestCase
         self::assertInstanceOf(AppEvent::class, $event);
         self::assertSame(Endpoint::Events, $event->endpoint);
         self::assertSame('evt_1', $event->eventId());
+        self::assertSame('trd_1', $event->trade()?->id);
     }
 
     public function testASessionWithoutAnEventsEndpointSaysTheTokenNeedsTheScope(): void
@@ -147,7 +148,7 @@ final class StreamTest extends TestCase
     {
         $gateway = $this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'subscribe') {
-                $c->serverSend(['type' => 'quote', 'subscriptions' => ['sub_0'], 'source' => ['connection_account_id' => 'acc'], 'data' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'last' => '190.1100', 'mark' => null, 'status' => 'realtime', 'future_field' => 1], 'ts' => '2026-01-02T15:04:06Z']);
+                $c->serverSend(['type' => 'quote', 'subscriptions' => ['sub_0'], 'context' => ['connection_account_id' => 'acc'], 'channel' => 'quotes', 'event' => null, 'occurred_at' => null, 'data' => ['quote' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'last' => '190.1100', 'mark' => null, 'status' => 'realtime', 'future_field' => 1]], 'ts' => '2026-01-02T15:04:06Z']);
             }
         });
         $got = $this->read($this->stream([Subscription::quotes(['AAPL'])], new FakeConnector($gateway)), static fn (Message $m): bool => $m instanceof Quote);
@@ -161,7 +162,7 @@ final class StreamTest extends TestCase
         self::assertSame('realtime', $quote->status());
         self::assertSame(['sub_0'], $quote->subscriptions());
         self::assertSame('2026-01-02T15:04:06Z', $quote->ts());
-        self::assertSame(1, $quote->data()['future_field']);
+        self::assertSame(1, $quote->quote()['future_field']);
     }
 
     public function testTheFramesOfTheRealGatewayArriveTypedThroughAStream(): void
@@ -237,7 +238,7 @@ final class StreamTest extends TestCase
         $pings = 0;
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c) use (&$pings): void {
             if ($op['op'] === 'ping' && ++$pings === 3) {
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'X']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'X']]]);
             }
         }));
 
@@ -263,7 +264,7 @@ final class StreamTest extends TestCase
     {
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'reauthorize') {
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'RENEWED']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'RENEWED']]]);
             }
         }, expiresIn: 300.0));
         $stream = $this->stream([Subscription::quotes(['AAPL'])], $connector, ['renewLead' => 180.0]);
@@ -288,7 +289,7 @@ final class StreamTest extends TestCase
     {
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'reauthorize') {
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'RENEWED']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'RENEWED']]]);
             }
         }, expiresIn: 300.0));
         $stream = new Stream(
@@ -317,7 +318,7 @@ final class StreamTest extends TestCase
         $pings = 0;
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c) use (&$pings): void {
             if ($op['op'] === 'ping' && ++$pings === 100) {
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'LATER']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'LATER']]]);
             }
         }, expiresIn: 300.0));
         $stream = new Stream(
@@ -606,7 +607,7 @@ final class StreamTest extends TestCase
                 $c->serverSend(['type' => 'reauthorized', 'id' => $op['id'], 'expires_at' => gmdate('Y-m-d\TH:i:s\Z', (int) $this->clock->now() + 100)]);
 
                 if (++$renewals === 2) {
-                    $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'SECOND']]);
+                    $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'SECOND']]]);
                 }
             };
         });
@@ -623,7 +624,7 @@ final class StreamTest extends TestCase
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'subscribe') {
                 for ($i = 1; $i <= 5; ++$i) {
-                    $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'AAPL', 'last' => (string) $i]]);
+                    $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'AAPL', 'last' => (string) $i]]]);
                 }
             }
         }));
@@ -691,7 +692,7 @@ final class StreamTest extends TestCase
                     $c->serverSend(['type' => 'pong', 'id' => $op['id']]);
 
                     if (++$pings === 20) {
-                        $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'LATER']]);
+                        $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'LATER']]]);
                     }
                 }
             };
@@ -801,7 +802,7 @@ final class StreamTest extends TestCase
                 $c->serverSendText('not json at all');
                 $c->serverSendText('[1,2,3]');
                 $c->serverSend(['type' => 'error', 'id' => 's9', 'code' => 'brand_new_code', 'message' => 'hm', 'extra' => true]);
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'LAST']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'LAST']]]);
             }
         });
 
@@ -819,7 +820,7 @@ final class StreamTest extends TestCase
         $gateway = $this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'subscribe') {
                 for ($i = 1; $i <= 40; ++$i) {
-                    $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'AAPL', 'last' => (string) $i]]);
+                    $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'AAPL', 'last' => (string) $i]]]);
                 }
             }
         });
@@ -847,7 +848,7 @@ final class StreamTest extends TestCase
         $gateway = $this->gateway(static function (array $op, FakeConnection $c) use ($states): void {
             if ($op['op'] === 'subscribe') {
                 foreach ($states as [$time, $close, $closed]) {
-                    $c->serverSend(['type' => 'bar', 'subscriptions' => ['sub_0'], 'source' => ['source' => 'massive'], 'data' => ['symbol' => 'AAPL', 'timeframe' => '1m', 'session' => 'regular', 'time' => "2026-01-02T$time:00Z", 'open' => '1', 'high' => '9', 'low' => '1', 'close' => $close, 'volume' => null, 'closed' => $closed]]);
+                    $c->serverSend(['type' => 'bar', 'subscriptions' => ['sub_0'], 'context' => ['source' => 'massive'], 'channel' => 'bars', 'event' => null, 'occurred_at' => null, 'data' => ['bar' => ['symbol' => 'AAPL', 'timeframe' => '1m', 'session' => 'regular', 'time' => "2026-01-02T$time:00Z", 'open' => '1', 'high' => '9', 'low' => '1', 'close' => $close, 'volume' => null, 'closed' => $closed]]]);
                 }
             }
         });
@@ -1025,7 +1026,7 @@ final class StreamTest extends TestCase
             $c->onCommand = static function (array $op, FakeConnection $c): void {
                 if (($op['op'] ?? null) === 'subscribe') {
                     $c->serverSend(['type' => 'subscribed', 'id' => $op['id'], 'subscription_id' => 'sub_0', 'channels' => ['quotes'], 'accounts' => [self::PAPER]]);
-                    $c->serverSend(['type' => 'quote', 'subscriptions' => ['sub_0'], 'source' => self::PAPER, 'data' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'status' => 'realtime'], 'ts' => '2026-01-02T15:04:06Z']);
+                    $c->serverSend(['type' => 'quote', 'subscriptions' => ['sub_0'], 'context' => self::PAPER, 'channel' => 'quotes', 'event' => null, 'occurred_at' => null, 'data' => ['quote' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'status' => 'realtime']], 'ts' => '2026-01-02T15:04:06Z']);
                 }
             };
             $c->serverSend(['type' => 'hello', 'protocol' => 'traderspost.stream.v1', 'session_id' => 'ses_fake', 'expires_at' => gmdate('Y-m-d\TH:i:s\Z', (int) ($this->clock->now() + 10_000_000)), 'heartbeat_interval_ms' => 25000, 'accounts' => [$paper], 'sources' => [['source' => 'massive', 'channels' => ['quotes']], ['source' => 'traderspost', 'channels' => ['quotes']]]]);
@@ -1049,7 +1050,7 @@ final class StreamTest extends TestCase
         self::assertSame('traderspost', $server[0]->accounts()[0]['broker_slug']);
         $quote = end($got);
         self::assertInstanceOf(Quote::class, $quote);
-        self::assertSame(self::PAPER['connection_account_id'], $quote->source()['connection_account_id']);
+        self::assertSame(self::PAPER['connection_account_id'], $quote->context()->connectionAccountId);
         self::assertSame('190.10', $quote->bid());
     }
 
@@ -1059,7 +1060,7 @@ final class StreamTest extends TestCase
             $c->onCommand = static function (array $op, FakeConnection $c): void {
                 if (($op['op'] ?? null) === 'subscribe') {
                     $c->serverSend(['type' => 'subscribed', 'id' => $op['id'], 'subscription_id' => 'sub_0', 'channels' => ['quotes'], 'accounts' => [], 'sources' => [['source' => 'massive', 'state' => 'active']]]);
-                    $c->serverSend(['type' => 'quote', 'subscriptions' => ['sub_0'], 'source' => ['source' => 'massive'], 'data' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'status' => 'realtime'], 'ts' => '2026-01-02T15:04:06Z']);
+                    $c->serverSend(['type' => 'quote', 'subscriptions' => ['sub_0'], 'context' => ['source' => 'massive'], 'channel' => 'quotes', 'event' => null, 'occurred_at' => null, 'data' => ['quote' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'status' => 'realtime']], 'ts' => '2026-01-02T15:04:06Z']);
                 }
             };
             $c->serverSend(['type' => 'hello', 'protocol' => 'traderspost.stream.v1', 'session_id' => 'ses_fake', 'expires_at' => gmdate('Y-m-d\TH:i:s\Z', (int) ($this->clock->now() + 10_000_000)), 'heartbeat_interval_ms' => 25000, 'accounts' => [], 'sources' => [['source' => 'massive', 'channels' => ['quotes']], ['source' => 'traderspost', 'channels' => ['quotes']]]]);
@@ -1084,7 +1085,7 @@ final class StreamTest extends TestCase
         self::assertSame([['source' => 'massive', 'state' => 'active']], $server[1]->sources());
         $quote = end($got);
         self::assertInstanceOf(Quote::class, $quote);
-        self::assertSame(['source' => 'massive'], $quote->source());
+        self::assertSame('massive', $quote->context()->source);
     }
 
     public function testQuotesNameAccountsAndSourcesTogetherOnlyWhenAsked(): void
@@ -1150,7 +1151,7 @@ final class StreamTest extends TestCase
                     $c->serverSend(['type' => 'error', 'id' => $op['id'], 'code' => 'limit_exceeded', 'message' => 'Too many.']);
                     $c->serverClose(4410);
                 } elseif ($op['op'] === 'subscribe') {
-                    $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'STILL']]);
+                    $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'STILL']]]);
                 }
             })($c, $i);
         });
@@ -1252,7 +1253,7 @@ final class StreamTest extends TestCase
                 }
 
                 if ($removed !== []) {
-                    $c->serverSend(['type' => 'access.changed', 'added' => [], 'removed' => $accounts($removed), 'grant_version' => 2]);
+                    $c->serverSend(['type' => 'access.changed', 'subscriptions' => [], 'context' => null, 'channel' => null, 'event' => null, 'occurred_at' => null, 'data' => ['access' => ['added' => [], 'removed' => $accounts($removed), 'grant_version' => 2]]]);
                 }
 
                 foreach ($refused as $id) {
@@ -1748,7 +1749,7 @@ final class StreamTest extends TestCase
                     $c->serverSend(['type' => 'pong', 'id' => $op['id']]);
 
                     if (++$pings === 20) {
-                        $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'LATER']]);
+                        $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'LATER']]]);
                     }
                 }
             };
@@ -1812,7 +1813,7 @@ final class StreamTest extends TestCase
     {
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
             if (($op['channels'] ?? []) === ['quotes']) {
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'AAPL']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'AAPL']]]);
             }
         }));
         // the trading endpoint answers its subscribe with a refusal and no `subscribed`
@@ -1824,7 +1825,7 @@ final class StreamTest extends TestCase
 
                 if ($op['channels'] === ['quotes']) {
                     $c->serverSend(['type' => 'subscribed', 'id' => $op['id'], 'subscription_id' => 'sub_q', 'channels' => ['quotes'], 'accounts' => []]);
-                    $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'AAPL']]);
+                    $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'AAPL']]]);
                 } else {
                     $c->serverSend(['type' => 'error', 'id' => $op['id'], 'code' => 'not_found', 'message' => 'Unknown account.']);
                 }
@@ -1848,7 +1849,7 @@ final class StreamTest extends TestCase
         $connector = new FakeConnector($this->gateway(static function (array $op, FakeConnection $c): void {
             if ($op['op'] === 'ping') {
                 $c->serverSend(['type' => 'error', 'id' => $op['id'], 'code' => 'internal_error', 'message' => 'No.']);
-                $c->serverSend(['type' => 'quote', 'data' => ['symbol' => 'AAPL']]);
+                $c->serverSend(['type' => 'quote', 'data' => ['quote' => ['symbol' => 'AAPL']]]);
             }
         }));
 

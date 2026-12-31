@@ -115,7 +115,7 @@ final class AmpGateway implements WebsocketClientHandler, WebsocketAcceptor
                         return;
                     }
 
-                    $send(['type' => 'quote', 'subscriptions' => ['sub_1'], 'source' => ['connection_account_id' => 'acc'], 'data' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'last' => '190.1100', 'mark' => null]]);
+                    $send(['type' => 'quote', 'subscriptions' => ['sub_1'], 'context' => ['connection_account_id' => 'acc'], 'channel' => 'quotes', 'event' => null, 'occurred_at' => null, 'data' => ['quote' => ['symbol' => 'AAPL', 'bid' => '190.10', 'ask' => '190.12', 'last' => '190.1100', 'mark' => null]]]);
 
                     break;
                 case 'ping':

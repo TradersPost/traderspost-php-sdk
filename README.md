@@ -8,7 +8,7 @@ read and change your account, strategies, subscriptions, orders and positions fr
 | Package | `traderspost/sdk` (Packagist) |
 | Requires | PHP 8.1 or newer, any PSR-18 HTTP client (Guzzle is the default) |
 | API | `https://api.traderspost.io`, version 1 (`/v1`) |
-| Status | **Preview.** Version 0.6.0 is published to Packagist. |
+| Status | **Preview.** Version 0.7.0 is published to Packagist. |
 
 ## Install
 
@@ -296,7 +296,7 @@ foreach ($strategies->getData() ?? [] as $strategy) {
 
 ## The client
 
-`new TradersPost\Client()` is the entry point. It has one method per group of the API (`account()`, `brokers()`, `connectionAccounts()`, `connections()`, `options()`, `orders()`, `positions()`, `quotes()`, `signals()`, `strategies()`, `streaming()`, `subscriptions()`, `tickers()` and `trades()`) with one method per operation, named for what it does: the name the `tp` command line gives the operation.
+`new TradersPost\Client()` is the entry point. It has one method per group of the API (`account()`, `brokers()`, `connectionAccounts()`, `connections()`, `market()`, `options()`, `orders()`, `positions()`, `quotes()`, `signals()`, `stocks()`, `strategies()`, `streaming()`, `subscriptions()`, `tickers()` and `trades()`) with one method per operation, named for what it does: the name the `tp` command line gives the operation.
 
 Path parameters come first; everything after them (a body, a filter, `idempotencyKey`, `options`) is best passed as a named argument, in camelCase, so `list(owned: true)` is part of the API.
 
@@ -651,6 +651,16 @@ connects each socket with its ticket, subscribes, and opens only the sockets you
 orders and positions the trading endpoint, app events the events endpoint. A plan allows a few connections for each endpoint (the `limits` of the session say how many), and
 a newer connection beyond that closes the oldest with `4409`.
 
+### Events
+
+Whatever the server tells you about something is an **event**, and every event has the same fields: `type`, `ts`, `subscriptions` (which of
+yours it is for), `context` (whose it is: a connection account, a market data `source` or your TradersPost `account_id`), `channel`, `event`
+(what happened), `occurred_at` (when, as its source says) and `data`. A field that does not apply is null. `data` holds named objects:
+an order event has `order` and `fill`, a position event `position`, and so on.
+
+The server may add new types of event, new values and new fields at any time. The SDK hands you an event of a type it does not know with all of
+these fields readable, and never fails on a value or a field it does not know: ignore what you have no use for.
+
 Messages arrive as typed objects in a plain `foreach`. The WebSocket package is optional, so a project that only calls the REST API does not install it:
 
 ```bash
@@ -734,7 +744,7 @@ EventLoop::onSignal(SIGINT, static fn () => $cancel->cancel());
 try {
     foreach ($stream->messages($cancel->getCancellation()) as $message) {
         match (true) {
-            $message instanceof Snapshot => printf("snapshot of %s: %d items\n", $message->stream(), count($message->items())),
+            $message instanceof Snapshot => printf("snapshot of %s: %d items\n", $message->channel(), count($message->items())),
             $message instanceof OrderEvent => printf("order %s: %s\n", $message->orderId() ?? '?', $message->event()),
             $message instanceof PositionEvent => printf("position %s: %s\n", $message->toPosition()?->symbol ?? '?', $message->closed() ? 'closed' : 'changed'),
             // The connection was replaced: what you hold may be stale until the snapshots that follow arrive.
@@ -753,7 +763,7 @@ A `Stream` runs on the [Revolt](https://revolt.run) event loop (amphp), so it is
 for PHP-FPM or other request-per-process runtimes. Without the package, `Stream::open()` throws a `StreamingDependencyException` that
 says `composer require amphp/websocket-client`.
 
-Messages are `Hello`, `Subscribed`, `Quote`, `BarEvent`, `OrderEvent`, `PositionEvent`, `Snapshot`, `AppEvent`, `AccountStatus`, `SourceStatus`, `AccessChanged`, `Goodbye`, `ErrorMessage`, `Connecting`, `Connected`, `Reconnecting`, `Closed`, `Reconnected` (these five are made by the SDK) and `Unknown`. A message type or field the SDK does not know never ends a stream: it is an `Unknown`, or just in `$message->raw`. Decimals stay strings, as in the REST API.
+Messages are `Hello`, `Subscribed`, `Quote`, `BarEvent`, `OrderEvent`, `PositionEvent`, `Snapshot`, `AppEvent`, `StatusEvent`, `AccessChanged`, `Goodbye`, `ErrorMessage`, `Connecting`, `Connected`, `Reconnecting`, `Closed`, `Reconnected` (these five are made by the SDK) and `Unknown`. A message type or field the SDK does not know never ends a stream: it is an `Unknown`, whose envelope you can still read, or just in `$message->raw`. Decimals stay strings, as in the REST API.
 
 ### Subscriptions
 
@@ -781,8 +791,7 @@ Change what you follow while it runs: `$id = $stream->subscribe(Subscription::qu
 
 The events endpoint tells you what happens on your account: `signals` as they are received and `trades` as they are done.
 Name the `analytics` channel to hear when your saved Analytics results change. The token needs `stream:events`, which is not among the scopes an OAuth sign-in asks for by default: ask for it. An event names what happened (`type`,
-`event`) and carries the ids to read it with in `data`. New kinds of event and new `event` values are added over time, so pass through or
-ignore what you do not know.
+`event`), and `data` carries the ids to read it with, under the event's `type` (`data.trade`).
 
 There is no `seq`, snapshot or replay. An event that happens while you are not connected is not sent later: after every connect and
 reconnect, read what you need from the REST API. Now and then an event arrives twice: drop a repeat by its `event_id`.
@@ -801,10 +810,16 @@ carries orders and positions) is never retried: the stream ends at once, without
 trading endpoint. A token with only `stream:trading` and no account that streams orders or positions has no session at all: the API
 answers `422` `no_streamable_accounts`.
 
+### Accounts whose broker streams no quotes
+
+An account whose broker streams no quotes (Tradovate, for example) has the channels `quotes` and `bars` too. They carry TradersPost's own
+market data, tagged with the account's id, and the `source` inside each quote is `traderspost`. There are no bars of futures
+yet. Read the history of its bars from the market data source `traderspost`, not from the account.
+
 ### Live bars
 
 A chart needs the bars there are and the ones that come. Read the first with a `list` of the bars resource, stream the second, and take both
-from the same account or source: the bars of two sources differ.
+from the same account or source: the bars of two sources differ. An account whose broker streams no quotes is the exception above.
 
 ```php
 $stream = Stream::open($client, [Subscription::bars(['BTC-USD'], BarTimeframe::_5M, accounts: [$connectionAccountId])]);
@@ -831,10 +846,10 @@ A bar arrives as a `BarEvent`, and its `toBar()` is a `StreamBar`: the `Bar` mod
 - `volume` is null where the source counts none (forex), and can be while a bar is forming.
 - To leave no hole, subscribe first and hold what arrives, then read the history, then merge by `time` and let the live bar win. Do the same
   after a reconnect, from your last closed bar: missed bars are not sent again.
-- The connection to the broker or the feed can drop while yours stays up. Then no reconnect tells you: an `account.status` (or
-  `source.status`) for the channel `bars` says `reconnecting`, and later `open`. Read the history again when it is `open` again.
+- The connection to the broker or the feed can drop while yours stays up. Then no reconnect tells you: a `status`
+  event for the channel `bars` says `reconnecting`, and later `open`. Read the history again when it is `open` again.
 
-A Paper account is listed in `Hello::accounts()` with the `channels` `quotes` and, where its market data has them, `bars` (`broker_slug` `traderspost`), and its quotes arrive tagged with its `connection_account_id` (`Quote::source()`), for `accounts: 'all'` or the account named by its id. A token with no connection at all gets a market-only session too, with `accounts` empty. TradersPost's own feeds stay available by name: `Hello::sources()` lists them (`massive`, `traderspost`), and `Subscription::quotes(['AAPL'], sources: ['massive'])` reads one (a subscription that names only `sources` sends no `accounts`; add `accounts: 'all'` to read both). `Subscribed::sources()` lists each feed with its `state`, `Quote::source()` says where a quote came from, and `SourceStatus` tells when a feed is down.
+A Paper account is listed in `Hello::accounts()` with the `channels` `quotes` and, where its market data has them, `bars` (`broker_slug` `traderspost`), and its quotes arrive tagged with its `connection_account_id` (`context()->connectionAccountId`), for `accounts: 'all'` or the account named by its id. A token with no connection at all gets a market-only session too, with `accounts` empty. TradersPost's own feeds stay available by name: `Hello::sources()` lists them (`massive`, `traderspost`), and `Subscription::quotes(['AAPL'], sources: ['massive'])` reads one (a subscription that names only `sources` sends no `accounts`; add `accounts: 'all'` to read both). `Subscribed::sources()` lists each feed with its `state`, `context()->source` of a quote names the feed it came from, and a `StatusEvent` with that `source` tells when a feed is down.
 
 A stream that subscribes to `orders()`, `positions()` or `trade()` on a session with no trading endpoint ends with a `StreamException` (`StopReason::NoScope`, endpoint `trading`, "The session has no trading endpoint ...") instead of waiting. A token with only `stream:trading` and nothing that streams orders or positions gets no session: `422` `no_streamable_accounts`, as a `ValidationException`. Poll the REST orders and positions for a Paper account.
 
@@ -923,7 +938,7 @@ $handled = [];
 foreach (Stream::open(new Client(), [Subscription::appEvents()]) as $message) {
     if ($message instanceof AppEvent && !isset($handled[$message->eventId()])) {
         $handled[$message->eventId()] = true;
-        printf("%s %s %s\n", $message->type(), $message->event(), $message->data()['id'] ?? '?');
+        printf("%s %s %s\n", $message->type(), $message->event(), $message->data()[$message->type()]['id'] ?? '?');
     }
 }
 ```
@@ -934,14 +949,14 @@ foreach (Stream::open(new Client(), [Subscription::appEvents()]) as $message) {
 |---|---|---|
 | `Hello` | `hello` | `sessionId()`, `expiresAt()`, `accounts()`, `sources()` |
 | `Subscribed` | `subscribed` | `requestId()` (`s1`, `s2` ... in the order you made your subscriptions), `subscriptionId()`, `sources()`, `rejectedSymbols()` |
-| `Quote` | `quote` | `symbol()`, `bid()`, `ask()`, `last()`, `mark()`, `status()` (strings), `source()`, `data()` |
-| `BarEvent` | `bar` | `toBar()` (a `StreamBar`: the `TradersPost\Model\Bar` of `bars()->list()` with `$symbol`, `$timeframe`, `$session` and `$closed`), `source()`, `data()` (the frame's array) |
-| `OrderEvent` | `order` | `event()`, `orderId()`, `toOrder()` (a `TradersPost\Model\Order`), `order()` (the frame's array), `fill()`, `seq()`, `connectionAccountId()`, `mode()`, `brokerSlug()` |
-| `PositionEvent` | `position` | `toPosition()` (a `PositionChange`: `symbol`, `side`, `quantity`, `closed`, `averageEntryPrice`, null when the broker does not say), `position()` (the frame's `data` array), `closed()`, `seq()` and the account accessors |
-| `Snapshot` | `snapshot` | `stream()`, `reason()`, `asOf()`, `part()` and `parts()`, `orders()` or `positions()` (models), `items()` (the frames' arrays) |
-| `AppEvent` | any app event (`signal`, `trade` ...) | `stream()`, `event()`, `eventId()`, `accountId()`, `occurredAt()`, `data()`, `subscriptions()` |
-| `AccountStatus`, `SourceStatus` | `account.status`, `source.status` | `state()` (raw string) and `knownState()` (a `StreamState`, null for a state the SDK does not know), `reason()` |
-| `AccessChanged` | `access.changed` | `grantVersion()` |
+| `Quote` | `quote` | `symbol()`, `bid()`, `ask()`, `last()`, `mark()`, `status()` (strings), `quote()` (the frame's array) |
+| `BarEvent` | `bar` | `toBar()` (a `StreamBar`: the `TradersPost\Model\Bar` of `bars()->list()` with `$symbol`, `$timeframe`, `$session` and `$closed`), `bar()` (the frame's array) |
+| `OrderEvent` | `order` | `orderId()`, `toOrder()` (a `TradersPost\Model\Order`), `order()` (the frame's array), `fill()` (the execution as an array: `execution_id`, `quantity`, `price`; null when nothing filled), `seq()` |
+| `PositionEvent` | `position` | `toPosition()` (a `PositionChange`: `symbol`, `side`, `quantity`, `closed`, `averageEntryPrice`, null when the broker does not say), `position()` (the frame's array), `closed()`, `seq()` |
+| `Snapshot` | `snapshot` | `reason()`, `asOf()`, `part()` and `parts()`, `orders()` or `positions()` (models), `items()` (the frames' arrays) |
+| `AppEvent` | any app event (`signal`, `trade` ...) | `eventId()`, and what it is about as ids to read it with: `signal()` (`$id`, `$webhookId`), `trade()` (`$id`, `$subscriptionId`, `$strategyId`, `$status`) or `analytics()` (`$id` of the account), the others being null; for a kind added later `data()[$message->type()]` |
+| `StatusEvent` | `status` | `state()` (raw string) and `knownState()` (a `StreamState`, null for a state the SDK does not know), `reason()` (null while `open` and when none is known), `since()` |
+| `AccessChanged` | `access.changed` | `added()` and `removed()` (the accounts, as arrays), `grantVersion()` |
 | `Goodbye` | `goodbye` | `reason()`, `reconnectAfterMs()` |
 | `ErrorMessage` | `error` | `code()`, `message()`, `requestId()` |
 | `Connecting` | made by the SDK (`client.connecting`) | `attempt()` |
@@ -949,7 +964,23 @@ foreach (Stream::open(new Client(), [Subscription::appEvents()]) as $message) {
 | `Reconnecting` | made by the SDK (`client.reconnecting`) | `attempt()`, `delay()` (seconds), `closeCode()`, `reason()` |
 | `Closed` | made by the SDK (`client.closed`) | `code()` |
 | `Reconnected` | made by the SDK | `connection()`, `previousCloseCode()` |
-| `Unknown` | any other type, or a `bar` without its data | `$message->raw` |
+| `Unknown` | any other type, or a `bar` without its data | `$message->raw`, and the methods of an event (below), each null when the message has none |
+
+`Quote`, `BarEvent`, `OrderEvent`, `PositionEvent`, `Snapshot`, `StatusEvent`, `AppEvent` and `AccessChanged` are `EventMessage`s, which also have:
+
+| Method | Answers |
+|---|---|
+| `context()` | A `StreamContext`: whose the event is (below). Null only for `AccessChanged`, which is about the whole connection |
+| `channel()` | `quotes`, `bars`, `orders`, `positions`, `signals`, `trades` ..., null for `AccessChanged` |
+| `event()` | What happened (`filled`, `created` ...), null for a quote, a bar, a position, a snapshot and a status |
+| `occurredAt()` | When it happened, as the source says: a `DateTimeImmutable`, or null when it does not say. `ts()` is when TradersPost sent it |
+| `subscriptions()` | The ids of the subscriptions the event is for, empty for `AccessChanged` |
+| `data()` | The frame's `data` as an array of named objects, such as `['order' => [...], 'fill' => null]` |
+
+A `StreamContext` has `$connectionAccountId`, `$mode`, `$brokerSlug` and `$platformBrokerSlug` for a broker account, `$source` for one of
+TradersPost's market data feeds, or `$accountId` for your TradersPost account (app events); the others are null. A `StatusEvent` whose
+context has an `$accountId` is about the app events themselves: while its `state()` is `reconnecting` events are missed and not sent later,
+so read what you need from REST.
 
 The frames of the [streaming guide](https://docs.traderspost.io/docs/developer-resources/public-api-streaming#example-frames) arrive as these objects: an `order` frame is an `OrderEvent` whose `toOrder()` is the `Order` model that `orders()->get()` returns (its `getStatus()` is an `OrderStatus`, `UNRECOGNIZED` for a status this version does not know), a `position` frame is a `PositionEvent` whose `toPosition()` is a `PositionChange` (the position after the change, `closed` true when it is gone; not a full `Position`: it has no profit or loss and its entry price may be null), and a `snapshot` frame is a `Snapshot` whose `orders()` or `positions()` are lists of `Order` and `Position` models.
 
@@ -961,7 +992,7 @@ if ($message instanceof OrderEvent) {
     $change = $message->toPosition();             // TradersPost\Streaming\Message\PositionChange
     printf("%s %s %s%s\n", $change->symbol, $change->side->value, $change->quantity, $change->closed ? ' (closed)' : '');
 } elseif ($message instanceof Snapshot) {
-    $held = $message->stream() === 'orders' ? $message->orders() : $message->positions(); // replace what you hold with these
+    $held = $message->channel() === 'orders' ? $message->orders() : $message->positions(); // replace what you hold with these
 }
 ```
 

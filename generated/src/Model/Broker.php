@@ -67,7 +67,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         'supports_oauth' => 'bool',
         'modes' => '\TradersPost\Model\TradingMode[]',
         'powered_by' => 'string[]',
-        'asset_classes' => '\TradersPost\Model\AssetClass[]'
+        'asset_classes' => '\TradersPost\Model\AssetClass[]',
+        'logo_url' => 'string'
     ];
 
     /**
@@ -83,7 +84,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         'supports_oauth' => null,
         'modes' => null,
         'powered_by' => null,
-        'asset_classes' => null
+        'asset_classes' => null,
+        'logo_url' => null
     ];
 
     /**
@@ -99,7 +101,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         'supports_oauth' => false,
         'modes' => false,
         'powered_by' => false,
-        'asset_classes' => false
+        'asset_classes' => false,
+        'logo_url' => true
     ];
 
     /**
@@ -185,7 +188,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         'supports_oauth' => 'supports_oauth',
         'modes' => 'modes',
         'powered_by' => 'powered_by',
-        'asset_classes' => 'asset_classes'
+        'asset_classes' => 'asset_classes',
+        'logo_url' => 'logo_url'
     ];
 
     /**
@@ -201,7 +205,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         'supports_oauth' => 'setSupportsOauth',
         'modes' => 'setModes',
         'powered_by' => 'setPoweredBy',
-        'asset_classes' => 'setAssetClasses'
+        'asset_classes' => 'setAssetClasses',
+        'logo_url' => 'setLogoUrl'
     ];
 
     /**
@@ -217,7 +222,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         'supports_oauth' => 'getSupportsOauth',
         'modes' => 'getModes',
         'powered_by' => 'getPoweredBy',
-        'asset_classes' => 'getAssetClasses'
+        'asset_classes' => 'getAssetClasses',
+        'logo_url' => 'getLogoUrl'
     ];
 
     /**
@@ -316,6 +322,7 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
      * @param \TradersPost\Model\TradingMode[]|null $modes The modes a connection can have: paper, live or both.
      * @param string[]|null $poweredBy The slugs of the brokers or platforms the firm runs on, for a prop firm. Empty otherwise. The set grows with the brokers TradersPost supports, so it is text and not a closed list.
      * @param \TradersPost\Model\AssetClass[]|null $assetClasses The asset classes the broker can trade.
+     * @param string|null|null $logoUrl The address of the broker's logo, an SVG image. Null when TradersPost has none. The logo is a trademark of the broker: use it only to show which broker is meant.
      */
     public function __construct(
         ?string $id = null,
@@ -325,7 +332,8 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         ?bool $supportsOauth = null,
         ?array $modes = null,
         ?array $poweredBy = null,
-        ?array $assetClasses = null
+        ?array $assetClasses = null,
+        ?string $logoUrl = null
     ) {
         $this->container['id'] = null;
 
@@ -375,6 +383,12 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
             $this->setAssetClasses($assetClasses);
         }
 
+        $this->container['logo_url'] = null;
+
+        if ($logoUrl !== null) {
+            $this->setLogoUrl($logoUrl);
+        }
+
     }
 
     /**
@@ -407,6 +421,9 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
         }
         if ($this->container['asset_classes'] === null) {
             $invalidProperties[] = "'asset_classes' can't be null";
+        }
+        if ($this->container['logo_url'] === null && !$this->isNullableSetToNull('logo_url')) {
+            $invalidProperties[] = "'logo_url' is required";
         }
         return $invalidProperties;
     }
@@ -640,6 +657,41 @@ class Broker implements ModelInterface, ArrayAccess, JsonSerializable
             throw new \TradersPost\Exception\InvalidModelValueException('non-nullable asset_classes cannot be null');
         }
         $this->container['asset_classes'] = $this->held('asset_classes', $asset_classes);
+
+        return $this;
+    }
+
+    /**
+     * Gets logo_url
+     *
+     * @return string|null|null
+     */
+    public function getLogoUrl(): ?string
+    {
+        return \TradersPost\Internal\Hidden::shown($this->container['logo_url'] ?? null);
+    }
+
+    /**
+     * Sets logo_url
+     *
+     * @param string|null $logo_url The address of the broker's logo, an SVG image. Null when TradersPost has none. The logo is a trademark of the broker: use it only to show which broker is meant.
+     *
+     * @return $this
+     */
+    public function setLogoUrl(?string $logo_url): static
+    {
+        unset($this->rawEnums['logo_url']);
+        if (is_null($logo_url)) {
+            array_push($this->openAPINullablesSetToNull, 'logo_url');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('logo_url', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['logo_url'] = $this->held('logo_url', $logo_url);
 
         return $this;
     }

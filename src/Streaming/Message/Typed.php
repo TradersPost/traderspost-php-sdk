@@ -37,7 +37,7 @@ final class Typed
     }
 
     /**
-     * The `data` of a `bar` frame, null when it is not a whole bar (only the volume may be null).
+     * The `bar` of a `bar` frame, null when it is not a whole bar (only the volume may be null).
      *
      * @param array<string, mixed> $data
      */
