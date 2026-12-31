@@ -732,14 +732,14 @@ class BrokerCapabilities implements ModelInterface, ArrayAccess, JsonSerializabl
      * @param bool|null $trailingStopLegSupport Whether a trailing stop can be attached to an order as an exit leg.
      * @param \TradersPost\Model\ModifiableOrderField[]|null $supportedModifyFields The fields `PATCH /v1/connection-accounts/{id}/orders/{order_id}` may change on an open order at this broker: `quantity`, `limit_price`, `stop_price`, `trail_amount`, `trail_percent` and `time_in_force`. Empty when the broker cannot modify an order.
      * @param bool|null $modifyReturnsNewOrderId Whether the broker answers a modify with a new order id, so later reads and cancels use the new one.
-     * @param bool|null $supportsAccountCashBalance Whether the broker reports the cash of an account. When this and `supports_account_buying_power` are both false, `GET /v1/connection-accounts/{id}/broker-account` is refused with `broker_account_not_reported`; when only this is false, its `cash` is null.
+     * @param bool|null $supportsAccountCashBalance Whether the broker reports the cash of an account. When false, `cash` of `GET /v1/connection-accounts/{id}/broker-account` is null.
      * @param bool|null $supportsAccountBuyingPower Whether the broker reports the buying power of an account. When false, `buying_power` of `GET /v1/connection-accounts/{id}/broker-account` is null.
      * @param bool|null $supportsPositionPl Whether the broker reports the profit and loss of a position. When false, work it out from a quote and the average entry price, when the broker reports that.
      * @param bool|null $supportsPositionDayPl Whether the broker reports the profit and loss of a position for the day.
      * @param bool|null $supportsPositionAverageEntryPrice Whether the broker reports the average entry price of a position. When false, `average_entry_price` of a position is null.
      * @param bool|null $supportsBulkCancelOrders Whether the broker can cancel every open order of an account at once, which a call with no filter does. When false, `DELETE /v1/connection-accounts/{id}/orders` is refused with `too_many_orders` when it matches more than 5 orders.
      * @param bool|null $supportsBulkClosePositions Whether the broker can close every position of an account at once, which a call with no filter does. When false, `DELETE /v1/connection-accounts/{id}/positions` is refused with `too_many_positions` when it matches more than 5 positions.
-     * @param bool|null $supportsLiveQuotes Whether the broker streams quotes. It is a setting of the broker, the same for every asset class. False for TradersPost Paper, which has no quotes of its own: its accounts stream those of a market data source. The `channels` of a streaming session say what one account streams.
+     * @param bool|null $supportsLiveQuotes Whether the broker streams quotes. It is a setting of the broker, the same for every asset class. When false, its accounts still stream quotes: those of a market data source for TradersPost Paper, and TradersPost's own market data for any other broker. The `channels` of a streaming session say what one account streams.
      * @param bool|null $supportsLiveTradeUpdates Whether the broker streams the order updates of an account. It can differ by mode: the `channels` of a streaming session say what one account streams.
      * @param bool|null $supportsAccountDayPl Whether the broker reports the day profit and loss of an account. When false, `previous_equity` of `GET /v1/connection-accounts/{id}/broker-account` is null.
      * @param bool|null $supportsAccountOpenPl Whether the broker reports the open profit and loss of an account. Even when true, `unrealized_pl` of `GET /v1/connection-accounts/{id}/broker-account` is null for a broker that does not send it with the account: add up the positions instead.
@@ -784,7 +784,7 @@ class BrokerCapabilities implements ModelInterface, ArrayAccess, JsonSerializabl
      * @param \TradersPost\Model\TradingMode[]|null $delayedLiveQuoteModes The modes in which the streamed quotes of the broker are not real time.
      * @param \TradersPost\Model\TradingMode[]|null $liveTradeUpdateModes The modes the broker streams the order updates of an account in.
      * @param \TradersPost\Model\TickerAssetClass[]|null $historicalBarAssetClasses The asset classes `GET /v1/connection-accounts/{id}/bars` has candlesticks of at the broker. For any other it is refused with `bars_not_available`. For TradersPost Paper these are the ones of TradersPost's market data: an account with a market data source of its own has those of that source.
-     * @param \TradersPost\Model\TickerAssetClass[]|null $liveBarAssetClasses The asset classes the broker streams candlesticks of, in the modes it streams real-time quotes in. Empty for TradersPost Paper, whose accounts stream those of a market data source. The `channels` of a streaming session say whether one account streams `bars`.
+     * @param \TradersPost\Model\TickerAssetClass[]|null $liveBarAssetClasses The asset classes the broker streams candlesticks of, in the modes it streams real-time quotes in. Empty for TradersPost Paper, whose accounts stream those of a market data source, and for a broker that streams no quotes, whose accounts stream those of TradersPost's own market data. The `channels` of a streaming session say whether one account streams `bars`.
      */
     public function __construct(
         ?string $id = null,
@@ -2188,7 +2188,7 @@ class BrokerCapabilities implements ModelInterface, ArrayAccess, JsonSerializabl
     /**
      * Sets supports_account_cash_balance
      *
-     * @param bool $supports_account_cash_balance Whether the broker reports the cash of an account. When this and `supports_account_buying_power` are both false, `GET /v1/connection-accounts/{id}/broker-account` is refused with `broker_account_not_reported`; when only this is false, its `cash` is null.
+     * @param bool $supports_account_cash_balance Whether the broker reports the cash of an account. When false, `cash` of `GET /v1/connection-accounts/{id}/broker-account` is null.
      *
      * @return $this
      */
@@ -2384,7 +2384,7 @@ class BrokerCapabilities implements ModelInterface, ArrayAccess, JsonSerializabl
     /**
      * Sets supports_live_quotes
      *
-     * @param bool $supports_live_quotes Whether the broker streams quotes. It is a setting of the broker, the same for every asset class. False for TradersPost Paper, which has no quotes of its own: its accounts stream those of a market data source. The `channels` of a streaming session say what one account streams.
+     * @param bool $supports_live_quotes Whether the broker streams quotes. It is a setting of the broker, the same for every asset class. When false, its accounts still stream quotes: those of a market data source for TradersPost Paper, and TradersPost's own market data for any other broker. The `channels` of a streaming session say what one account streams.
      *
      * @return $this
      */
@@ -3686,7 +3686,7 @@ class BrokerCapabilities implements ModelInterface, ArrayAccess, JsonSerializabl
     /**
      * Sets live_bar_asset_classes
      *
-     * @param \TradersPost\Model\TickerAssetClass[] $live_bar_asset_classes The asset classes the broker streams candlesticks of, in the modes it streams real-time quotes in. Empty for TradersPost Paper, whose accounts stream those of a market data source. The `channels` of a streaming session say whether one account streams `bars`.
+     * @param \TradersPost\Model\TickerAssetClass[] $live_bar_asset_classes The asset classes the broker streams candlesticks of, in the modes it streams real-time quotes in. Empty for TradersPost Paper, whose accounts stream those of a market data source, and for a broker that streams no quotes, whose accounts stream those of TradersPost's own market data. The `channels` of a streaming session say whether one account streams `bars`.
      *
      * @return $this
      */

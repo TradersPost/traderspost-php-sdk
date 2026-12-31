@@ -8,7 +8,8 @@ use TradersPost\Model\PositionSide;
 
 /**
  * What a `position` frame says about one position: not the REST `Position` (it has no profit or loss and no market value, and its entry price
- * may be null) but the position after the change, with `closed` true when it is gone. The quantity of a short is negative.
+ * may be null) but the position after the change, with `closed` true when it is gone. The quantity of a short is negative. A side this version
+ * does not know is `PositionSide::UNRECOGNIZED` (`$message->position()['side']` has the text).
  */
 final class PositionChange
 {
@@ -23,7 +24,7 @@ final class PositionChange
     }
 
     /**
-     * @param array<string, mixed> $data the `data` of a `position` frame
+     * @param array<string, mixed> $data the `position` of a `position` frame
      *
      * @internal
      */
@@ -31,12 +32,12 @@ final class PositionChange
     {
         $symbol = Fields::string($data, 'symbol');
         $quantity = Fields::string($data, 'quantity');
-        $side = PositionSide::tryFrom(Fields::string($data, 'side') ?? '');
+        $side = Fields::string($data, 'side');
 
         if ($symbol === null || $quantity === null || $side === null) {
             return null; // a frame of a shape this version does not read: `$message->raw` still has it
         }
 
-        return new self($symbol, Fields::string($data, 'asset_class'), $side, $quantity, ($data['closed'] ?? false) === true, Fields::string($data, 'average_entry_price'));
+        return new self($symbol, Fields::string($data, 'asset_class'), PositionSide::tryFrom($side) ?? PositionSide::UNRECOGNIZED, $quantity, ($data['closed'] ?? false) === true, Fields::string($data, 'average_entry_price'));
     }
 }

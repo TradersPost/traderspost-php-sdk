@@ -5,82 +5,66 @@ declare(strict_types=1);
 namespace TradersPost\Streaming\Message;
 
 /** The latest quote of a symbol. Prices are decimal strings: keep them as strings or use a decimal library, not float. */
-final class Quote extends Message
+final class Quote extends ContextMessage
 {
-    /** @return list<string> the ids of the subscriptions this frame is for */
-    public function subscriptions(): array
-    {
-        return Fields::strings($this->raw, 'subscriptions');
-    }
-
-    /**
-     * Where the quote came from: an account (`connection_account_id`, `mode`, `broker_slug`, `platform_broker_slug`) or a market data feed (`source`).
-     *
-     * @return array<string, mixed>
-     */
-    public function source(): array
-    {
-        return Fields::map($this->raw, 'source');
-    }
-
     /**
      * The members of the quote (`symbol`, `asset_class`, `bid`, `ask`, `last`, `mark`, `quoted_at`, `status`, `source`,
      * `point_value`, `min_move`, `base_min_move`, `account_conversion`).
      *
      * @return array<string, mixed>
      */
-    public function data(): array
+    public function quote(): array
     {
-        return Fields::map($this->raw, 'data');
+        return Fields::map($this->data(), 'quote');
     }
 
     public function symbol(): ?string
     {
-        return Fields::string($this->data(), 'symbol');
+        return Fields::string($this->quote(), 'symbol');
     }
 
     public function bid(): ?string
     {
-        return Fields::string($this->data(), 'bid');
+        return Fields::string($this->quote(), 'bid');
     }
 
     public function ask(): ?string
     {
-        return Fields::string($this->data(), 'ask');
+        return Fields::string($this->quote(), 'ask');
     }
 
     public function last(): ?string
     {
-        return Fields::string($this->data(), 'last');
+        return Fields::string($this->quote(), 'last');
     }
 
     public function mark(): ?string
     {
-        return Fields::string($this->data(), 'mark');
+        return Fields::string($this->quote(), 'mark');
     }
 
     /** `realtime`, `delayed`, `unknown` or `not_found`, as the broker says. */
     public function status(): ?string
     {
-        return Fields::string($this->data(), 'status');
+        return Fields::string($this->quote(), 'status');
     }
 
     /** The value of a price move of 1 for one unit, null when not known. */
     public function pointValue(): ?string
     {
-        return Fields::string($this->data(), 'point_value');
+        return Fields::string($this->quote(), 'point_value');
     }
 
     /** The smallest price increment of the symbol, null when not known. */
     public function minMove(): ?string
     {
-        return Fields::string($this->data(), 'min_move');
+        return Fields::string($this->quote(), 'min_move');
     }
 
     /** The smallest quantity increment, null when not known. */
     public function baseMinMove(): ?string
     {
-        return Fields::string($this->data(), 'base_min_move');
+        return Fields::string($this->quote(), 'base_min_move');
     }
 
     /**
@@ -90,6 +74,6 @@ final class Quote extends Message
      */
     public function accountConversion(): array
     {
-        return Fields::map($this->data(), 'account_conversion');
+        return Fields::map($this->quote(), 'account_conversion');
     }
 }

@@ -33,7 +33,7 @@ final class SecretsTest extends TestCase
     {
         $token   = self::TOKEN;
         $clients = ['token' => new Client($token), 'environment' => Client::fromEnv($token), 'provider' => new Client(tokenProvider: static fn (): string => $token)];
-        $groups  = ['account', 'brokers', 'connectionAccounts', 'connections', 'options', 'orders', 'positions', 'quotes', 'signals', 'strategies', 'streaming', 'subscriptions', 'tickers', 'trades'];
+        $groups  = ['account', 'brokers', 'connectionAccounts', 'connections', 'market', 'options', 'orders', 'positions', 'quotes', 'signals', 'stocks', 'strategies', 'streaming', 'subscriptions', 'tickers', 'trades'];
 
         foreach ($clients as $kind => $client) {
             foreach ($groups as $group) {

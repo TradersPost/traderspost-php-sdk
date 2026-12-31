@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace TradersPost\Streaming\Message;
 
-/** The state of an upstream connection in `account.status` and `source.status`. A state the SDK does not know reads as null from `AccountStatus::knownState()`; `state()` keeps the raw string. */
+/** The state of an upstream connection in a `status` event. A state the SDK does not know reads as null from `StatusEvent::knownState()`; `state()` keeps the raw string. */
 enum StreamState: string
 {
     case Connecting = 'connecting';

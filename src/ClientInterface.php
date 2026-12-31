@@ -7,15 +7,18 @@ declare(strict_types=1);
 namespace TradersPost;
 
 use TradersPost\Resource\AccountResourceInterface;
+use TradersPost\Resource\AnalyticsResourceInterface;
 use TradersPost\Resource\BarsResourceInterface;
 use TradersPost\Resource\BrokersResourceInterface;
 use TradersPost\Resource\ConnectionAccountsResourceInterface;
 use TradersPost\Resource\ConnectionsResourceInterface;
+use TradersPost\Resource\MarketResourceInterface;
 use TradersPost\Resource\OptionsResourceInterface;
 use TradersPost\Resource\OrdersResourceInterface;
 use TradersPost\Resource\PositionsResourceInterface;
 use TradersPost\Resource\QuotesResourceInterface;
 use TradersPost\Resource\SignalsResourceInterface;
+use TradersPost\Resource\StocksResourceInterface;
 use TradersPost\Resource\StrategiesResourceInterface;
 use TradersPost\Resource\StreamingResourceInterface;
 use TradersPost\Resource\SubscriptionsResourceInterface;
@@ -28,6 +31,9 @@ interface ClientInterface
     /** The operations of the group "Account". */
     public function account(): AccountResourceInterface;
 
+    /** The operations of the group "Analytics". */
+    public function analytics(): AnalyticsResourceInterface;
+
     /** The operations of the group "Bars". */
     public function bars(): BarsResourceInterface;
 
@@ -39,6 +45,9 @@ interface ClientInterface
 
     /** The operations of the group "Connections". */
     public function connections(): ConnectionsResourceInterface;
+
+    /** The operations of the group "Market". */
+    public function market(): MarketResourceInterface;
 
     /** The operations of the group "Options". */
     public function options(): OptionsResourceInterface;
@@ -54,6 +63,9 @@ interface ClientInterface
 
     /** The operations of the group "Signals". */
     public function signals(): SignalsResourceInterface;
+
+    /** The operations of the group "Stocks". */
+    public function stocks(): StocksResourceInterface;
 
     /** The operations of the group "Strategies". */
     public function strategies(): StrategiesResourceInterface;

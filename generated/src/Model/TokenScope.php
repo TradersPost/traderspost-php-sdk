@@ -42,6 +42,8 @@ enum TokenScope: string
 
     case READ_TRADING = 'read:trading';
 
+    case READ_ANALYTICS = 'read:analytics';
+
     case WRITE_CONFIG = 'write:config';
 
     case WRITE_TRADING_PAPER = 'write:trading:paper';

@@ -9,6 +9,7 @@ enum Scope: string
 {
     case READ_ACCOUNT        = 'read:account';
     case READ_TRADING        = 'read:trading';
+    case READ_ANALYTICS      = 'read:analytics';
     case WRITE_CONFIG        = 'write:config';
     case WRITE_TRADING_PAPER = 'write:trading:paper';
     case WRITE_TRADING_LIVE  = 'write:trading:live';
@@ -17,8 +18,9 @@ enum Scope: string
     case STREAM_EVENTS       = 'stream:events';
 
     /**
-     * The scopes to ask for when the app has no reason to ask for more: everything except trading with real money and app events, which an
-     * app asks for on purpose with `Scope::WRITE_TRADING_LIVE` and `Scope::STREAM_EVENTS`.
+     * The scopes to ask for when the app has no reason to ask for more: everything except trading with real money, trading
+     * analytics and app events, which an app asks for on purpose with `Scope::WRITE_TRADING_LIVE`, `Scope::READ_ANALYTICS` and
+     * `Scope::STREAM_EVENTS`.
      *
      * @return list<Scope>
      */

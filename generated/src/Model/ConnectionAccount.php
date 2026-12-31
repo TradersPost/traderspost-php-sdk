@@ -72,7 +72,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         'broker_id' => 'string',
         'broker' => 'string',
         'broker_slug' => 'string',
-        'platform_broker_slug' => 'string'
+        'platform_broker_slug' => 'string',
+        'logo_url' => 'string'
     ];
 
     /**
@@ -93,7 +94,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         'broker_id' => 'uuid',
         'broker' => null,
         'broker_slug' => null,
-        'platform_broker_slug' => null
+        'platform_broker_slug' => null,
+        'logo_url' => null
     ];
 
     /**
@@ -114,7 +116,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         'broker_id' => false,
         'broker' => false,
         'broker_slug' => false,
-        'platform_broker_slug' => false
+        'platform_broker_slug' => false,
+        'logo_url' => true
     ];
 
     /**
@@ -205,7 +208,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         'broker_id' => 'broker_id',
         'broker' => 'broker',
         'broker_slug' => 'broker_slug',
-        'platform_broker_slug' => 'platform_broker_slug'
+        'platform_broker_slug' => 'platform_broker_slug',
+        'logo_url' => 'logo_url'
     ];
 
     /**
@@ -226,7 +230,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         'broker_id' => 'setBrokerId',
         'broker' => 'setBroker',
         'broker_slug' => 'setBrokerSlug',
-        'platform_broker_slug' => 'setPlatformBrokerSlug'
+        'platform_broker_slug' => 'setPlatformBrokerSlug',
+        'logo_url' => 'setLogoUrl'
     ];
 
     /**
@@ -247,7 +252,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         'broker_id' => 'getBrokerId',
         'broker' => 'getBroker',
         'broker_slug' => 'getBrokerSlug',
-        'platform_broker_slug' => 'getPlatformBrokerSlug'
+        'platform_broker_slug' => 'getPlatformBrokerSlug',
+        'logo_url' => 'getLogoUrl'
     ];
 
     /**
@@ -351,6 +357,7 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
      * @param string|null $broker The name of the broker, for display.
      * @param string|null $brokerSlug The broker's slug, such as alpaca or, for a prop firm, topstep.
      * @param string|null $platformBrokerSlug The slug of the platform that powers the broker, such as projectx for the prop firm topstep. The same as `broker_slug` when no platform powers it.
+     * @param string|null|null $logoUrl The address of the broker's logo, an SVG image. Null when TradersPost has none. The logo is a trademark of the broker: use it only to show which broker is meant.
      */
     public function __construct(
         ?string $id = null,
@@ -365,7 +372,8 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         ?string $brokerId = null,
         ?string $broker = null,
         ?string $brokerSlug = null,
-        ?string $platformBrokerSlug = null
+        ?string $platformBrokerSlug = null,
+        ?string $logoUrl = null
     ) {
         $this->container['id'] = null;
 
@@ -445,6 +453,12 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
             $this->setPlatformBrokerSlug($platformBrokerSlug);
         }
 
+        $this->container['logo_url'] = null;
+
+        if ($logoUrl !== null) {
+            $this->setLogoUrl($logoUrl);
+        }
+
     }
 
     /**
@@ -492,6 +506,9 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
         }
         if ($this->container['platform_broker_slug'] === null) {
             $invalidProperties[] = "'platform_broker_slug' can't be null";
+        }
+        if ($this->container['logo_url'] === null && !$this->isNullableSetToNull('logo_url')) {
+            $invalidProperties[] = "'logo_url' is required";
         }
         return $invalidProperties;
     }
@@ -872,6 +889,41 @@ class ConnectionAccount implements ModelInterface, ArrayAccess, JsonSerializable
             throw new \TradersPost\Exception\InvalidModelValueException('non-nullable platform_broker_slug cannot be null');
         }
         $this->container['platform_broker_slug'] = $this->held('platform_broker_slug', $platform_broker_slug);
+
+        return $this;
+    }
+
+    /**
+     * Gets logo_url
+     *
+     * @return string|null|null
+     */
+    public function getLogoUrl(): ?string
+    {
+        return \TradersPost\Internal\Hidden::shown($this->container['logo_url'] ?? null);
+    }
+
+    /**
+     * Sets logo_url
+     *
+     * @param string|null $logo_url The address of the broker's logo, an SVG image. Null when TradersPost has none. The logo is a trademark of the broker: use it only to show which broker is meant.
+     *
+     * @return $this
+     */
+    public function setLogoUrl(?string $logo_url): static
+    {
+        unset($this->rawEnums['logo_url']);
+        if (is_null($logo_url)) {
+            array_push($this->openAPINullablesSetToNull, 'logo_url');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('logo_url', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['logo_url'] = $this->held('logo_url', $logo_url);
 
         return $this;
     }

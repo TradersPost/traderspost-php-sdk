@@ -6,25 +6,16 @@ namespace TradersPost\Streaming\Message;
 
 use TradersPost\Model\Order;
 
-/** An order changed: the complete order after the change. */
-final class OrderEvent extends AccountMessage
+/**
+ * An order changed: the complete order after the change. Its `event()` is `created`, `updated`, `partially_filled`, `filled`, `canceled`,
+ * `rejected`, `expired` or `replaced` (a new value reads as it is).
+ */
+final class OrderEvent extends ContextMessage
 {
-    /** What happened: `created`, `updated`, `partially_filled`, `filled`, `canceled`, `rejected`, `expired` or `replaced` (a new value reads as it is). */
-    public function event(): ?string
-    {
-        return Fields::string($this->raw, 'event');
-    }
-
-    /** Rises by one for each account and stream on a socket; a gap means a missed event: the stream does not resync by itself. */
+    /** Rises by one for each account and channel on a socket; a gap means a missed event: the stream does not resync by itself. */
     public function seq(): ?int
     {
         return Fields::int($this->raw, 'seq');
-    }
-
-    /** @return list<string> */
-    public function subscriptions(): array
-    {
-        return Fields::strings($this->raw, 'subscriptions');
     }
 
     /** The broker's id of the order. */
@@ -40,7 +31,7 @@ final class OrderEvent extends AccountMessage
      */
     public function order(): array
     {
-        return Fields::map($this->raw, 'data');
+        return Fields::map($this->data(), 'order');
     }
 
     /** The order as the model `orders()->get()` returns (`getStatus()` is an `OrderStatus`), or null for a frame of another shape. */
@@ -50,13 +41,13 @@ final class OrderEvent extends AccountMessage
     }
 
     /**
-     * The execution that caused the change, on `partially_filled` and `filled`.
+     * The execution that caused the change, null when it filled nothing.
      *
      * @return array<string, mixed>|null
      */
     public function fill(): ?array
     {
-        $fill = Fields::map($this->raw, 'fill');
+        $fill = Fields::map($this->data(), 'fill');
 
         return $fill === [] ? null : $fill;
     }

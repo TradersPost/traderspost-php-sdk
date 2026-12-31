@@ -28,7 +28,7 @@ EventLoop::onSignal(SIGINT, static fn () => $cancel->cancel());
 try {
     foreach ($stream->messages($cancel->getCancellation()) as $message) {
         match (true) {
-            $message instanceof Snapshot => printf("snapshot of %s: %d items\n", $message->stream(), count($message->items())),
+            $message instanceof Snapshot => printf("snapshot of %s: %d items\n", $message->channel(), count($message->items())),
             $message instanceof OrderEvent => printf("order %s: %s\n", $message->orderId() ?? '?', $message->event()),
             $message instanceof PositionEvent => printf("position %s: %s\n", $message->toPosition()?->symbol ?? '?', $message->closed() ? 'closed' : 'changed'),
             // The connection was replaced: what you hold may be stale until the snapshots that follow arrive.

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace TradersPost\Streaming\Message;
 
+use DateTimeImmutable;
+use Exception;
+
 /**
  * @internal typed reads of a decoded JSON object: a field that is missing or has an unexpected shape reads as null (or empty), never as an error,
  * so a field the server adds or changes cannot crash a stream
@@ -24,6 +27,23 @@ final class Fields
         $value = $data[$key] ?? null;
 
         return is_int($value) ? $value : null;
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function time(array $data, string $key): ?DateTimeImmutable
+    {
+        $value = self::string($data, $key);
+
+        // an empty string would read as now
+        if ($value === null || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return new DateTimeImmutable($value);
+        } catch (Exception) {
+            return null;
+        }
     }
 
     /**
